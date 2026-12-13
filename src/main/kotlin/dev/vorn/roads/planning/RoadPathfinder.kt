@@ -94,6 +94,7 @@ object RoadPathfinder {
             xz[i * 2 + 1] = path[i][1]
         }
         xz = Geometry.simplifyCollinear(xz, 0.7)
+        xz = Geometry.resample(xz, max(2.0, step.toDouble()))
         if (snapped && xz.size >= 2) {
             xz[xz.size - 2] = finalEndX
             xz[xz.size - 1] = finalEndZ

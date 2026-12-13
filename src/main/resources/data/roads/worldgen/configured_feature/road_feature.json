@@ -1,3 +1,4 @@
 {
-  "type": "roads:road_feature"
+  "type": "roads:road_feature",
+  "config": {}
 }

@@ -21,7 +21,9 @@ class WoodAssets(
     val log: Block,
     val strippedLog: Block,
     val sign: Block
-)
+) {
+    fun slabBottom(): BlockState = slab.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.BOTTOM)
+}
 
 class MaterialSet(
     val top: BlockState,

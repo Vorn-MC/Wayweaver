@@ -1,6 +1,7 @@
 package dev.vorn.roads.worldgen
 
 import dev.vorn.roads.graph.Compass
+import dev.vorn.roads.mixin.SignBlockEntityAccessor
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.network.chat.Component
@@ -47,7 +48,8 @@ object RoadDecorations {
         val bottom = maxOf(level.minY + 2, floorY)
         while (y >= bottom) {
             val p = BlockPos(deckPos.x, y, deckPos.z)
-            if (level.getBlockState(p).isAir || level.getBlockState(p).canBeReplaced()) {
+            val existing = level.getBlockState(p)
+            if (existing.isAir || existing.canBeReplaced() || !existing.fluidState.isEmpty) {
                 setIfWritable(level, p, fill)
             } else {
                 break
@@ -106,7 +108,7 @@ object RoadDecorations {
 
     fun placeTunnelSupportArch(
         level: WorldGenLevel, pos: BlockPos, perpX: Int, perpZ: Int, halfSpan: Int,
-        artificial: Boolean, wood: WoodAssets, materials: MaterialSet
+        artificial: Boolean, wood: WoodAssets, materials: MaterialSet, lantern: Boolean
     ) {
         val frame = if (artificial) materials.edge else wood.fence.defaultBlockState()
         for (d in -halfSpan..halfSpan) {
@@ -117,6 +119,12 @@ object RoadDecorations {
                 setIfWritable(level, BlockPos(x, pos.y + 1, z), frame)
                 setIfWritable(level, BlockPos(x, pos.y + 2, z), frame)
             }
+        }
+        if (lantern && level.getBlockState(BlockPos(pos.x, pos.y + 2, pos.z)).isAir) {
+            setIfWritable(
+                level, BlockPos(pos.x, pos.y + 2, pos.z),
+                Blocks.LANTERN.defaultBlockState().setValue(LanternBlock.HANGING, true)
+            )
         }
     }
 
@@ -141,11 +149,13 @@ object RoadDecorations {
 
     private fun writeSign(level: WorldGenLevel, pos: BlockPos, lines: List<String>) {
         val be = level.getBlockEntity(pos) as? SignBlockEntity ?: return
-        val text = SignText()
+        var text = SignText()
         for (i in 0 until 4) {
-            text.setMessage(i, Component.literal(lines.getOrElse(i) { "" }))
+            text = text.setMessage(i, Component.literal(lines.getOrElse(i) { "" }))
         }
-        be.setText(text, true)
+        val accessor = be as? SignBlockEntityAccessor ?: return
+        accessor.`roads$setFrontTextDirect`(text)
+        accessor.`roads$setBackTextDirect`(text)
     }
 
     private fun setIfWritable(level: WorldGenLevel, pos: BlockPos, state: BlockState) {

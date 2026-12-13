@@ -266,9 +266,9 @@ class RoadNetwork {
     var nextNodeId: Long = 0L
     var nextSegmentId: Long = 0L
     var initialized: Boolean = false
-    var nodes: MutableMap<Long, RoadNode> = HashMap()
-    var segments: MutableMap<Long, RoadSegment> = HashMap()
-    var scannedRegions: MutableSet<Long> = HashSet()
+    var nodes: MutableMap<Long, RoadNode> = java.util.concurrent.ConcurrentHashMap()
+    var segments: MutableMap<Long, RoadSegment> = java.util.concurrent.ConcurrentHashMap()
+    var scannedRegions: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     var generated: GeneratedChunkTracker = GeneratedChunkTracker()
     var frozenCrossroads: MutableList<Crossroad> = ArrayList()
 
@@ -284,6 +284,17 @@ class RoadNetwork {
         private set
 
     fun rebuildRuntime() {
+        if (nodes !is java.util.concurrent.ConcurrentHashMap<*, *>) {
+            nodes = java.util.concurrent.ConcurrentHashMap(nodes)
+        }
+        if (segments !is java.util.concurrent.ConcurrentHashMap<*, *>) {
+            segments = java.util.concurrent.ConcurrentHashMap(segments)
+        }
+        if (scannedRegions !is java.util.concurrent.ConcurrentHashMap.KeySetView<*, *>) {
+            val copy = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+            copy.addAll(scannedRegions)
+            scannedRegions = copy
+        }
         adjacency = HashMap()
         edgeIndex = HashMap()
         for (node in nodes.values) adjacency.getOrPut(node.id) { HashSet() }
