@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "roads",
+  "version": "${version}",
+  "name": "Roads",
+  "description": "Procedurally generates scenic, terrain-following roads connecting villages and structures across your world.",
+  "authors": [
+    "Vorn"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Vorn-MC/Roads"
+  },
+  "license": "CC0-1.0",
+  "icon": "assets/roads/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.vorn.roads.fabric.RoadsFabric"
+    ]
+  },
+  "mixins": [
+    "roads.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.1",
+    "java": ">=25",
+    "fabric-api": "*",
+    "fabric-language-kotlin": ">=1.14.4"
+  }
+}
