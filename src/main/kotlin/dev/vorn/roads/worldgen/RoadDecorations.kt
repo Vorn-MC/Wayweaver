@@ -27,6 +27,7 @@ object RoadDecorations {
     fun placeLamppost(level: WorldGenLevel, pos: BlockPos, armDir: Direction, wood: WoodAssets) {
         for (dy in 0..2) setIfWritable(level, pos.above(dy), wood.fence.defaultBlockState())
         val arm = pos.above(3).relative(armDir)
+        if (arm.x shr 4 != pos.x shr 4 || arm.z shr 4 != pos.z shr 4) return
         setIfWritable(level, arm, wood.fence.defaultBlockState())
         val lanternPos = arm.below()
         if (level.getBlockState(lanternPos).isAir) {

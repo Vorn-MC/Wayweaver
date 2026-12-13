@@ -613,12 +613,17 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         if (!level.getFluidState(waterPos).`is`(FluidTags.WATER)) return false
         var neighbors = 0
         for (dir in arrayOf(Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST)) {
-            if (level.getFluidState(waterPos.relative(dir)).`is`(FluidTags.WATER)) neighbors++
+            val neighbor = waterPos.relative(dir)
+            if (neighbor.x shr 4 != waterPos.x shr 4 || neighbor.z shr 4 != waterPos.z shr 4) continue
+            if (level.getFluidState(neighbor).`is`(FluidTags.WATER)) neighbors++
         }
         return neighbors >= 3
     }
 
     private fun updateRailingShape(level: WorldGenLevel, pos: BlockPos) {
+        val localX = pos.x and 15
+        val localZ = pos.z and 15
+        if (localX == 0 || localX == 15 || localZ == 0 || localZ == 15) return
         if (!level.ensureCanWrite(pos)) return
         val current = level.getBlockState(pos)
         if (current.`is`(BlockTags.FENCES) || current.`is`(BlockTags.WALLS)) {
