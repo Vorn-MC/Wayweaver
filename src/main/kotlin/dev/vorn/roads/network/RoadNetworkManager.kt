@@ -53,7 +53,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         entries = try {
             selector.resolve(level)
         } catch (t: Throwable) {
-            Roads.LOGGER.warn("[Roads] Could not resolve configured structures", t)
+            Roads.LOGGER.warn("[Wayweaver] Could not resolve configured structures", t)
             emptyList()
         }
     }
@@ -137,7 +137,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             level.server.execute {
                 try {
                     if (error != null) {
-                        Roads.LOGGER.warn("[Roads] Settlement scan failed", error)
+                        Roads.LOGGER.warn("[Wayweaver] Settlement scan failed", error)
                     } else if (result != null) {
                         for (structure in result.structures) {
                             network.addNode(
@@ -197,7 +197,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             level.server.execute {
                 try {
                     if (error != null) {
-                        Roads.LOGGER.warn("[Roads] Dynamic scan failed", error)
+                        Roads.LOGGER.warn("[Wayweaver] Dynamic scan failed", error)
                     } else if (result != null) {
                         for (structure in result.structures) {
                             network.addNode(
@@ -260,7 +260,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             level.server.execute {
                 try {
                     if (error != null) {
-                        Roads.LOGGER.warn("[Roads] Pathfinding failed for segment {}", segment.id, error)
+                        Roads.LOGGER.warn("[Wayweaver] Pathfinding failed for segment {}", segment.id, error)
                         network.failSegment(segment.id, "Pathfinding exception: ${error.message}")
                     } else if (outcome != null) {
                         applyOutcome(
@@ -284,7 +284,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         val plan = outcome.plan
         if (plan == null) {
             network.failSegment(segment.id, outcome.failureReason.ifBlank { "No path found" })
-            Roads.LOGGER.info("[Roads] Road {} failed: {}", segment.id, outcome.failureReason)
+            Roads.LOGGER.info("[Wayweaver] Road {} failed: {}", segment.id, outcome.failureReason)
             return
         }
         val changed = network.completeSegment(
@@ -297,7 +297,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         val updated = network.getSegment(segment.id)
         if (updated != null) {
             Roads.LOGGER.info(
-                "[Roads] Road {} ready: {} m, {} waypoints, bridge {} m, tunnel {} m",
+                "[Wayweaver] Road {} ready: {} m, {} waypoints, bridge {} m, tunnel {} m",
                 updated.id, updated.totalLength.roundToInt(), updated.waypointCount,
                 updated.bridgeLengthMeters, updated.tunnelLengthMeters
             )
@@ -363,7 +363,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         val failed = network.countByStatus(RoadStatus.FAILED)
         return listOf(
             "Settlements: ${network.nodeCount()}",
-            "Roads: $ready ready, $planned planned, $failed failed",
+            "Wayweaver: $ready ready, $planned planned, $failed failed",
             "Scanned regions: ${network.scannedRegionCount()}",
             "Generated chunks: ${network.generatedChunkCount()}",
             "Indexed chunks: ${network.chunkIndex.indexedChunkCount}",
@@ -589,7 +589,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
 
     fun notifyPlayers(message: String) {
         level.server.playerList.broadcastSystemMessage(
-            Component.literal("[Roads] $message").withStyle(ChatFormatting.GRAY), false
+            Component.literal("[Wayweaver] $message").withStyle(ChatFormatting.GRAY), false
         )
     }
 
@@ -600,7 +600,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             val threads = RoadConfigStore.config.pathfindingThreads.takeIf { it > 0 }
                 ?: max(2, min(4, Runtime.getRuntime().availableProcessors() / 2))
             Executors.newFixedThreadPool(threads) { r ->
-                Thread(r, "Roads-Pathfinder").apply { isDaemon = true }
+                Thread(r, "Wayweaver-Pathfinder").apply { isDaemon = true }
             }
         }
 

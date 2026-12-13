@@ -1,6 +1,6 @@
-# AGENTS.md — Vorn-MC/Roads
+# AGENTS.md — Vorn-MC/Wayweaver
 
-Fabric mod for Minecraft 26.1.2, written in Java and Kotlin.
+Wayweaver is a Fabric mod for Minecraft 26.1.2 that generates scenic, terrain-following roads connecting villages and structures.
 
 ## Organisation-wide instructions
 
@@ -18,7 +18,7 @@ This file only adds repository-specific details.
 | Path | Purpose |
 | --- | --- |
 | `src/main/java`, `src/main/kotlin` | Mod sources |
-| `src/main/resources/data/roads` | Data pack files |
+| `src/main/resources/data/roads` | Data pack files (the mod ID stays `roads`) |
 | `build.gradle`, `gradle.properties` | Build logic and versions |
 
 ## Build and check
@@ -32,4 +32,5 @@ There is no CI workflow yet, so run the build locally before pushing.
 ## Rules
 
 - Keep `gradle.properties` in sync with the Minecraft and loader versions the mod targets.
+- Keep the mod ID and data namespace `roads` unless a migration is planned; existing worlds and configuration files depend on them.
 - Do not commit `build/`, `run/`, `.gradle/` or IDE files.
