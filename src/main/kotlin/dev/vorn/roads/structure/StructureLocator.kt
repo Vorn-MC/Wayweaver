@@ -181,7 +181,7 @@ class StructureLocator(
                 packBuildingBoxes(buildingBoxes, 64)
             )
         } catch (t: Throwable) {
-            Roads.LOGGER.warn("[Roads] Skipped structure verification at {} due to exception", chunkPos, t)
+            Roads.LOGGER.warn("[Wayweaver] Skipped structure verification at {} due to exception", chunkPos, t)
             null
         }
     }

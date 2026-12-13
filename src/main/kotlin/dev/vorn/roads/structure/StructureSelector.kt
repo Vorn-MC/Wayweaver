@@ -28,13 +28,13 @@ class StructureSelector private constructor(private val rawEntries: List<String>
             if (token.startsWith("#")) {
                 val id = parseIdentifier(token.substring(1))
                 if (id == null) {
-                    Roads.LOGGER.warn("[Roads] Ignoring invalid structure tag: {}", token)
+                    Roads.LOGGER.warn("[Wayweaver] Ignoring invalid structure tag: {}", token)
                     continue
                 }
                 val tagKey = TagKey.create(Registries.STRUCTURE, id)
                 val tag = registry.get(tagKey).orElse(null)
                 if (tag == null) {
-                    Roads.LOGGER.warn("[Roads] Unknown structure tag: {}", token)
+                    Roads.LOGGER.warn("[Wayweaver] Unknown structure tag: {}", token)
                     continue
                 }
                 for (holder in tag) {
@@ -43,13 +43,13 @@ class StructureSelector private constructor(private val rawEntries: List<String>
             } else {
                 val id = parseIdentifier(token)
                 if (id == null) {
-                    Roads.LOGGER.warn("[Roads] Ignoring invalid structure ID: {}", token)
+                    Roads.LOGGER.warn("[Wayweaver] Ignoring invalid structure ID: {}", token)
                     continue
                 }
                 val key = ResourceKey.create(Registries.STRUCTURE, id)
                 val holder = registry.get(key).orElse(null)
                 if (holder == null) {
-                    Roads.LOGGER.warn("[Roads] Unknown structure ID: {}", token)
+                    Roads.LOGGER.warn("[Wayweaver] Unknown structure ID: {}", token)
                     continue
                 }
                 resolved.putIfAbsent(id, holder)

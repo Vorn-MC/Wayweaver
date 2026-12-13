@@ -2,13 +2,13 @@
   "schemaVersion": 1,
   "id": "roads",
   "version": "${version}",
-  "name": "Roads",
+  "name": "Wayweaver",
   "description": "Procedurally generates scenic, terrain-following roads connecting villages and structures across your world.",
   "authors": [
     "Vorn"
   ],
   "contact": {
-    "homepage": "https://github.com/Vorn-MC/Roads"
+    "homepage": "https://github.com/Vorn-MC/Wayweaver"
   },
   "license": "CC0-1.0",
   "icon": "assets/roads/icon.png",
