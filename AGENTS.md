@@ -9,7 +9,7 @@ Read [Vorn-MC/.github/AGENTS.md](https://github.com/Vorn-MC/.github/blob/main/AG
 - English only in code, comments, commit messages and documentation.
 - Small, focused commits.
 - Push the working branch after every commit so CI runs early.
-- Never push directly to `main`; open a pull request only when the user asked for it.
+- Never push directly to `main`; open the pull request early so each push triggers CI.
 
 This file only adds repository-specific details.
 
