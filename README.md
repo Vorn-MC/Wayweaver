@@ -70,7 +70,7 @@ On first launch the mod writes `config/wayweaver/config.json`. If `config/roads.
 
 ## Commands
 
-All commands require permission level 2 (gamemaster/moderator). `/wayweaver` is the primary command. `/roads` and `/settlementroads` are aliases for compatibility with older documentation and the original mod.
+All commands require permission level 2 (gamemaster/moderator). `/wayweaver` is the only command.
 
 | Command | Description |
 | --- | --- |
@@ -90,7 +90,7 @@ All commands require permission level 2 (gamemaster/moderator). `/wayweaver` is 
 
 ```
 src/main/kotlin/dev/vornmc/wayweaver/
-  command/      Brigadier commands and aliases
+  command/      Brigadier command tree
   config/       JSON configuration and clamping
   graph/        persisted network, nodes, segments, chunk index, crossroads
   math/         projection, packing and geometry helpers

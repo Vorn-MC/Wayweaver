@@ -24,7 +24,7 @@ The jar is written to `build/libs/wayweaver-<version>.jar`. CI runs the reusable
 
 ```
 src/main/kotlin/dev/vornmc/wayweaver/
-  command/      Brigadier commands and aliases
+  command/      Brigadier command tree
   config/       JSON configuration and clamping
   graph/        persisted network, nodes, segments, chunk index, crossroads
   math/         projection, packing and geometry helpers
@@ -47,7 +47,7 @@ src/test/kotlin/dev/vornmc/wayweaver/
 - Package root: `dev.vornmc.wayweaver`
 - Maven group: `dev.vornmc`
 - Config: `config/wayweaver/config.json`
-- Primary command: `/wayweaver`; `/roads` and `/settlementroads` are aliases
+- Command: `/wayweaver`
 
 Keep these files in sync when the ID, entrypoint or namespace changes:
 
