@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0-beta.1
+
+- Add terrain-first routing with cached relief, slope, ravine and peak metrics.
+- Add a direction-aware strict A* pass that avoids water, cliffs, ravines and peaks, with a configurable maximum road grade.
+- Add validated corner smoothing, contouring and switchbacks for steep terrain.
+- Add real T/Y branch roads when terrain-adaptive routing is enabled: a settlement can split an existing road at a junction and connect to it.
+- Store the road network as an NBT byte array so large networks no longer hit the 65,535-byte NBT string limit; older string saves still load.
+- Add `enableTerrainAdaptiveRoads`, `maxRoadGradePercent`, `terrainReliefAvoidance`, `enableSwitchbacks`, `curveSmoothingPasses` and branch-road configuration.
+- Keep the previous routing behaviour available with `enableTerrainAdaptiveRoads=false`.
+
 ## 2.0.0
 
 - Rename the mod ID and data namespace from `roads` to `wayweaver`.

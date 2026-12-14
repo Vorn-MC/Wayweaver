@@ -62,7 +62,10 @@ class RoadNode(
 ) {
     val hasStreetExits: Boolean get() = exits.isNotEmpty()
 
+    fun isJunction(): Boolean = structureType == "junction"
+
     fun fallbackExclusionRadius(): Int {
+        if (isJunction()) return 0
         if (structureBounds.size == 4) {
             val spanX = structureBounds[2] - structureBounds[0]
             val spanZ = structureBounds[3] - structureBounds[1]
@@ -297,7 +300,7 @@ class RoadNetwork {
         }
         adjacency = HashMap()
         edgeIndex = HashMap()
-        for (node in nodes.values) adjacency.getOrPut(node.id) { HashSet() }
+        for (node in nodes.values) adjacency[node.id] = HashSet()
         for (seg in segments.values) {
             edgeIndex[edgeKey(seg.fromId, seg.toId)] = seg.id
             adjacency.getOrPut(seg.fromId) { HashSet() }.add(seg.id)
@@ -317,6 +320,7 @@ class RoadNetwork {
     ): RoadNode {
         val r2 = mergeRadius.toLong() * mergeRadius
         for (existing in nodes.values) {
+            if (existing.isJunction()) continue
             val dx = existing.x - x
             val dz = existing.z - z
             if (dx.toLong() * dx + dz.toLong() * dz <= r2) return existing
@@ -327,7 +331,14 @@ class RoadNetwork {
             buildingBoxes?.takeIf { it.size >= 4 && it.size % 4 == 0 }?.copyOf() ?: IntArray(0)
         )
         nodes[node.id] = node
-        adjacency.getOrPut(node.id) { HashSet() }
+        adjacency[node.id] = HashSet()
+        return node
+    }
+
+    fun addJunctionNode(x: Int, y: Int, z: Int): RoadNode {
+        val node = RoadNode(nextNodeId++, x, y, z, "junction")
+        nodes[node.id] = node
+        adjacency[node.id] = HashSet()
         return node
     }
 
@@ -346,6 +357,13 @@ class RoadNetwork {
         return seg
     }
 
+    fun removeIsolatedNode(nodeId: Long): Boolean {
+        if (segmentsForNode(nodeId).isNotEmpty()) return false
+        nodes.remove(nodeId)
+        adjacency.remove(nodeId)
+        return true
+    }
+
     fun removePlannedSegment(segmentId: Long): Boolean {
         val seg = segments[segmentId] ?: return false
         if (!seg.isPlanned) return false
@@ -354,6 +372,62 @@ class RoadNetwork {
         adjacency[seg.fromId]?.remove(segmentId)
         adjacency[seg.toId]?.remove(segmentId)
         return true
+    }
+
+    fun splitSegmentAt(segmentId: Long, waypointIndex: Int, minEndDistance: Double): RoadNode? {
+        val seg = segments[segmentId] ?: return null
+        if (!seg.isReady || seg.waypointCount < 3 || !seg.hasElevationProfile()) return null
+        val count = seg.waypointCount
+        if (seg.modes.size != count) return null
+        if (waypointIndex <= 0 || waypointIndex >= count - 1) return null
+        if (seg.waypointMode(waypointIndex) != RoadMode.SURFACE) return null
+        var distStart = 0.0
+        for (i in 0 until waypointIndex) {
+            distStart += Geometry.distance(seg.waypointX(i), seg.waypointZ(i), seg.waypointX(i + 1), seg.waypointZ(i + 1))
+        }
+        var distEnd = 0.0
+        for (i in waypointIndex until count - 1) {
+            distEnd += Geometry.distance(seg.waypointX(i), seg.waypointZ(i), seg.waypointX(i + 1), seg.waypointZ(i + 1))
+        }
+        if (distStart < minEndDistance || distEnd < minEndDistance) return null
+
+        val junction = addJunctionNode(
+            seg.waypointX(waypointIndex), seg.waypointY(waypointIndex), seg.waypointZ(waypointIndex)
+        )
+        val firstWaypoints = seg.waypoints.copyOfRange(0, (waypointIndex + 1) * 2)
+        val secondWaypoints = seg.waypoints.copyOfRange(waypointIndex * 2, count * 2)
+        val hasElevations = seg.elevations.size == count
+        val hasModes = seg.modes.size == count
+        val firstElevations = if (hasElevations) seg.elevations.copyOfRange(0, waypointIndex + 1) else IntArray(0)
+        val secondElevations = if (hasElevations) seg.elevations.copyOfRange(waypointIndex, count) else IntArray(0)
+        val firstModes = if (hasModes) seg.modes.copyOfRange(0, waypointIndex + 1) else IntArray(0)
+        val secondModes = if (hasModes) seg.modes.copyOfRange(waypointIndex, count) else IntArray(0)
+
+        val first = RoadSegment(
+            nextSegmentId++, seg.fromId, junction.id, RoadStatus.READY,
+            seg.style, seg.width, seg.quality, seg.paletteSeed,
+            firstWaypoints, firstElevations, firstModes,
+            seg.startExclusion, 0, seg.startIsJunction, true, ""
+        )
+        val second = RoadSegment(
+            nextSegmentId++, junction.id, seg.toId, RoadStatus.READY,
+            seg.style, seg.width, seg.quality, seg.paletteSeed,
+            secondWaypoints, secondElevations, secondModes,
+            0, seg.endExclusion, true, seg.endIsJunction, ""
+        )
+        segments.remove(seg.id)
+        edgeIndex.remove(edgeKey(seg.fromId, seg.toId))
+        adjacency[seg.fromId]?.remove(seg.id)
+        adjacency[seg.toId]?.remove(seg.id)
+        segments[first.id] = first
+        segments[second.id] = second
+        edgeIndex[edgeKey(first.fromId, first.toId)] = first.id
+        edgeIndex[edgeKey(second.fromId, second.toId)] = second.id
+        adjacency.getOrPut(first.fromId) { HashSet() }.add(first.id)
+        adjacency.getOrPut(first.toId) { HashSet() }.add(first.id)
+        adjacency.getOrPut(second.fromId) { HashSet() }.add(second.id)
+        adjacency.getOrPut(second.toId) { HashSet() }.add(second.id)
+        return junction
     }
 
     fun completeSegment(
@@ -379,6 +453,8 @@ class RoadNetwork {
     fun allNodes(): Collection<RoadNode> = nodes.values
     fun allSegments(): Collection<RoadSegment> = segments.values
     fun nodeCount(): Int = nodes.size
+    fun settlementCount(): Int = nodes.values.count { !it.isJunction() }
+    fun allSettlements(): Collection<RoadNode> = nodes.values.filter { !it.isJunction() }
     fun segmentCount(): Int = segments.size
     fun countByStatus(status: RoadStatus): Int = segments.values.count { it.status == status }
     fun segmentsForNode(nodeId: Long): List<RoadSegment> =

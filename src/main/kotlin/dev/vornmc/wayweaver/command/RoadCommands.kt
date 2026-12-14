@@ -32,7 +32,7 @@ object RoadCommands {
                 .then(Commands.literal("nearest").executes { ctx ->
                     val manager = manager(ctx) ?: return@executes 0
                     val pos = ctx.source.position
-                    val nearest = manager.network.allNodes().minByOrNull { node ->
+                    val nearest = manager.network.allSettlements().minByOrNull { node ->
                         val dx = node.x - pos.x
                         val dz = node.z - pos.z
                         dx.toDouble() * dx + dz.toDouble() * dz

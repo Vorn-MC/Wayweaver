@@ -23,7 +23,7 @@ object RoadPlanner {
         worldSeed: Long,
         protectedSegmentIds: Set<Long> = emptySet()
     ): List<RoadSegment> {
-        val nodes = network.allNodes().toList()
+        val nodes = network.allSettlements().toList()
         if (nodes.size < 2) return emptyList()
         val config = RoadConfigStore.config
         val maxDist = config.maxConnectionDistance
@@ -80,7 +80,119 @@ object RoadPlanner {
                 createSegment(network, edge.a, edge.b, worldSeed, width, false)?.let { newlyPlanned.add(it) }
             }
         }
+        if (config.enableBranchRoads && config.enableTerrainAdaptiveRoads) {
+            newlyPlanned.addAll(planBranches(network, nodes, worldSeed, width, protectedSegmentIds))
+        }
         return newlyPlanned
+    }
+
+    private data class BranchCandidate(val segment: RoadSegment, val waypointIndex: Int, val distance: Double)
+
+    private fun planBranches(
+        network: RoadNetwork,
+        settlements: List<RoadNode>,
+        worldSeed: Long,
+        baseWidth: Int,
+        protectedSegmentIds: Set<Long>
+    ): List<RoadSegment> {
+        val config = RoadConfigStore.config
+        if (config.maxBranchRoadsPerSettlement <= 0 || config.branchMaxDistance <= 0 ||
+            config.branchMinLength <= 0 || (!config.allowArtificialRoads && !config.allowNaturalRoads)
+        ) return emptyList()
+        val planned = ArrayList<RoadSegment>()
+        for (settlement in settlements.sortedBy { it.id }) {
+            if (activeDegree(network, settlement.id) >= config.maxRoadsPerSettlement) continue
+            repeat(config.maxBranchRoadsPerSettlement) {
+                if (activeDegree(network, settlement.id) >= config.maxRoadsPerSettlement) return@repeat
+                val candidate = findBranchCandidate(network, settlement, protectedSegmentIds) ?: return@repeat
+                val junction = network.splitSegmentAt(
+                    candidate.segment.id, candidate.waypointIndex, config.branchMinLength / 2.0
+                ) ?: return@repeat
+                val branch = createSegment(network, settlement, junction, worldSeed, baseWidth, false)
+                if (branch == null) {
+                    network.removeIsolatedNode(junction.id)
+                    return@repeat
+                }
+                planned.add(branch)
+            }
+        }
+        return planned
+    }
+
+    private fun findBranchCandidate(
+        network: RoadNetwork,
+        settlement: RoadNode,
+        protectedSegmentIds: Set<Long>
+    ): BranchCandidate? {
+        val config = RoadConfigStore.config
+        val maxDistance = config.branchMaxDistance.toDouble()
+        val minLength = config.branchMinLength.toDouble()
+        val minDot = kotlin.math.cos(Math.toRadians(config.branchMinAngleDegrees.coerceIn(0, 89).toDouble()))
+        var best: BranchCandidate? = null
+        var bestDistance = Double.MAX_VALUE
+        for (seg in network.allSegments()) {
+            if (!seg.isReady || seg.id in protectedSegmentIds) continue
+            if (seg.fromId == settlement.id || seg.toId == settlement.id) continue
+            if (seg.waypointCount < 3 || !seg.hasElevationProfile() || seg.modes.size != seg.waypointCount) continue
+            val minEndDistance = minLength / 2.0
+            for (i in 1 until seg.waypointCount - 1) {
+                if (seg.waypointMode(i) != dev.vornmc.wayweaver.graph.RoadMode.SURFACE) continue
+                val jx = seg.waypointX(i)
+                val jz = seg.waypointZ(i)
+                val dist = Geometry.distance(settlement.blockX(), settlement.blockZ(), jx, jz)
+                if (dist < minLength || dist > maxDistance || dist >= bestDistance) continue
+                var distStart = 0.0
+                for (k in 0 until i) {
+                    distStart += Geometry.distance(seg.waypointX(k), seg.waypointZ(k), seg.waypointX(k + 1), seg.waypointZ(k + 1))
+                }
+                if (distStart < minEndDistance) continue
+                var distEnd = 0.0
+                for (k in i until seg.waypointCount - 1) {
+                    distEnd += Geometry.distance(seg.waypointX(k), seg.waypointZ(k), seg.waypointX(k + 1), seg.waypointZ(k + 1))
+                }
+                if (distEnd < minEndDistance) continue
+                val roadX = (seg.waypointX(i + 1) - seg.waypointX(i - 1)).toDouble()
+                val roadZ = (seg.waypointZ(i + 1) - seg.waypointZ(i - 1)).toDouble()
+                val branchX = (jx - settlement.blockX()).toDouble()
+                val branchZ = (jz - settlement.blockZ()).toDouble()
+                if (abs(Geometry.angleDot(branchX, branchZ, roadX, roadZ)) > minDot) continue
+                if (crossesOtherSegment(network, settlement, seg, i, jx, jz)) continue
+                best = BranchCandidate(seg, i, dist)
+                bestDistance = dist
+            }
+        }
+        return best
+    }
+
+    private fun crossesOtherSegment(
+        network: RoadNetwork,
+        settlement: RoadNode,
+        target: RoadSegment,
+        junctionIndex: Int,
+        junctionX: Int, junctionZ: Int
+    ): Boolean {
+        for (other in network.allSegments()) {
+            if (other.id == target.id || other.fromId == settlement.id || other.toId == settlement.id) continue
+            if (other.waypointCount < 2) continue
+            for (i in 0 until other.waypointCount - 1) {
+                if (Geometry.segmentsIntersect(
+                        settlement.blockX(), settlement.blockZ(), junctionX, junctionZ,
+                        other.waypointX(i), other.waypointZ(i), other.waypointX(i + 1), other.waypointZ(i + 1)
+                    )
+                ) return true
+            }
+        }
+        // The branch ends on the target at the junction; crossing it anywhere
+        // else would create a second, unintended intersection.
+        for (i in 0 until target.waypointCount - 1) {
+            if (i == junctionIndex - 1 || i == junctionIndex) continue
+            if (Geometry.segmentsIntersect(
+                    settlement.blockX(), settlement.blockZ(), junctionX, junctionZ,
+                    target.waypointX(i), target.waypointZ(i), target.waypointX(i + 1), target.waypointZ(i + 1)
+                )
+            ) return true
+        }
+        return false
     }
 
     fun isEdgeNeighborhoodScanned(network: RoadNetwork, a: RoadNode, b: RoadNode): Boolean {
@@ -131,6 +243,7 @@ object RoadPlanner {
         val toPrune = ArrayList<Long>()
         for (seg in network.allSegments()) {
             if (!seg.isPlanned || seg.id in protectedSegmentIds) continue
+            if (network.getNode(seg.fromId)?.isJunction() == true || network.getNode(seg.toId)?.isJunction() == true) continue
             val pair = network.resolveEndpoints(seg) ?: continue
             val d2 = xzDistSq(pair.first, pair.second)
             if (d2 > maxDistSq || liesBehindAnotherSettlement(nodes, pair.first, pair.second) ||
