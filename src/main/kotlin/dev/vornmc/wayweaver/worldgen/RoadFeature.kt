@@ -69,7 +69,10 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             val x = chunkPos.minBlockX + (idx and 15)
             val z = chunkPos.minBlockZ + (idx shr 4)
             val segment = manager.network.getSegment(choice.sub.segmentId) ?: continue
-            val y = if (choice.y == Int.MIN_VALUE) findGroundSurfaceY(level, cursor, x, z) else choice.y
+            val plannedY = if (choice.y == Int.MIN_VALUE) findGroundSurfaceY(level, cursor, x, z) else choice.y
+            val y = if (choice.mode == RoadMode.SURFACE && segment.style == RoadStyle.NATURAL && !config.enableRoadTerraces) {
+                findGroundSurfaceY(level, cursor, x, z)
+            } else plannedY
             val biome = level.getBiome(BlockPos(x, y.coerceIn(level.minY + 1, level.maxY - 1), z))
             val random = RandomSource.create(Geometry.columnHash(x, z, segment.paletteSeed))
             val materials = BiomeRoadPalette.forBiome(biome, segment.style, random)
@@ -180,21 +183,40 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             val density = if (absPerp > halfWidth * 0.9) config.naturalRoadEdgeDensityPercent else config.naturalRoadDensityPercent
             if (Math.floorMod((random xor (random ushr 32)).toInt(), 100) >= density) return
         }
-        var top = if (outer) materials.edge else materials.top
+        val natural = segment.style == RoadStyle.NATURAL
+        var top = if (!natural && outer) materials.edge else materials.top
         if (config.enableRoadSlabs && Math.floorMod(random.toInt(), 100) < 18) {
             top = materials.slabBottom()
         }
-        if (config.roadWeatheringPercent < 100 && Math.floorMod((random ushr 8).toInt(), 100) >= config.roadWeatheringPercent) {
+        if (natural) {
+            val accentChance = 14 + segment.quality * 3
+            if (Math.floorMod((random ushr 12).toInt(), 100) < accentChance) top = materials.accent
+        } else if (config.roadWeatheringPercent < 100 && Math.floorMod((random ushr 8).toInt(), 100) >= config.roadWeatheringPercent) {
             top = if (Math.floorMod(random.toInt(), 3) == 0) materials.accent else materials.filler
         }
-        cursor.set(x, y, z)
+        val localSurfaceY = findGroundSurfaceY(level, cursor, x, z)
+        val desiredTop = if (config.enableRoadTerraces) y - 1 else RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
+        val topY = max(desiredTop, localSurfaceY - config.maxOpenCutDepth)
+        if (topY < level.minY + 2) return
+        cursor.set(x, topY, z)
         val existing = level.getBlockState(cursor)
         if (isProtectedBlock(existing)) return
         level.setBlock(cursor, top, 2)
-        if (config.enableRoadFoundations) {
-            fillColumnDown(level, cursor, x, z, y - 4, y - 1, materials.filler)
+        val needsFoundation = segment.style == RoadStyle.ARTIFICIAL || config.enableRoadTerraces
+        if (needsFoundation && config.enableRoadFoundations && topY > localSurfaceY - 1) {
+            fillColumnDown(level, cursor, x, z, localSurfaceY - 1, topY - 1, materials.filler)
         }
-        clearHeadroom(level, cursor, x, y, z, config.roadHeadroomHeight)
+        clearHeadroom(level, cursor, x, topY + 1, z, config.roadHeadroomHeight)
+        if (config.enableRetainingWalls && outer && localSurfaceY > topY) {
+            val wallTop = min(localSurfaceY, topY + config.retainingWallHeight)
+            for (wy in topY + 1..wallTop) {
+                cursor.set(x, wy, z)
+                val wallSpace = level.getBlockState(cursor)
+                if (wallSpace.isAir || wallSpace.canBeReplaced()) {
+                    level.setBlock(cursor, materials.wall, 2)
+                }
+            }
+        }
     }
 
     private fun placeBridgeColumn(
@@ -202,15 +224,17 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         absPerp: Double, halfWidth: Double, materials: MaterialSet,
         config: RoadConfig, random: Long
     ) {
+        val deckY = y - 1
         if (absPerp <= halfWidth) {
             val top = if (config.enableBridgeSlabs && Math.floorMod(random.toInt(), 100) < 50) {
                 materials.slabBottom()
             } else materials.top
-            level.setBlock(cursor.set(x, y, z), top, 2)
+            level.setBlock(cursor.set(x, deckY, z), top, 2)
+            clearHeadroom(level, cursor, x, y, z, config.roadHeadroomHeight)
         } else if (config.enableBridgeRailings && absPerp <= halfWidth + 1.2) {
             val rail = materials.wood.fence.defaultBlockState()
-            level.setBlock(cursor.set(x, y + 1, z), rail, 2)
-            updateRailingShape(level, BlockPos(x, y + 1, z))
+            level.setBlock(cursor.set(x, y, z), rail, 2)
+            updateRailingShape(level, BlockPos(x, y, z))
         }
     }
 
@@ -224,7 +248,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         } else {
             materials.wood.planks.defaultBlockState()
         }
-        level.setBlock(cursor.set(x, y, z), top, 2)
+        level.setBlock(cursor.set(x, y - 1, z), top, 2)
     }
 
     private fun placeTunnelColumn(
@@ -232,14 +256,14 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         absPerp: Double, halfWidth: Double, materials: MaterialSet, random: Long
     ) {
         if (absPerp <= halfWidth) {
-            level.setBlock(cursor.set(x, y, z), materials.filler, 2)
-            for (dy in 1..4) {
+            level.setBlock(cursor.set(x, y - 1, z), materials.filler, 2)
+            for (dy in 0..3) {
                 val p = cursor.set(x, y + dy, z)
                 val state = level.getBlockState(p)
                 if (!state.isAir && !isProtectedBlock(state)) level.setBlock(p, Blocks.AIR.defaultBlockState(), 2)
             }
         } else if (absPerp <= halfWidth + 2.0) {
-            for (dy in 1..4) {
+            for (dy in -1..2) {
                 val p = cursor.set(x, y + dy, z)
                 if (level.getBlockState(p).isAir || level.getBlockState(p).canBeReplaced()) {
                     level.setBlock(p, materials.edge, 2)
@@ -247,7 +271,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             }
         }
         if (Math.floorMod(random.toInt(), 11) == 0 && absPerp <= halfWidth) {
-            val p = cursor.set(x, y + 3, z)
+            val p = cursor.set(x, y + 2, z)
             if (level.getBlockState(p).isAir) level.setBlock(p, Blocks.LANTERN.defaultBlockState(), 2)
         }
     }
@@ -336,7 +360,11 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         }
 
         if (sub.isBridge && sub.hasValidY) {
-            val pierSpacing = max(2, config.bridgePierSpacing)
+            val pierSpacing = if (sub.spanLength >= config.minViaductLength) {
+                max(2, config.viaductPierSpacing)
+            } else {
+                max(2, config.bridgePierSpacing)
+            }
             val spanStart = sub.spanStartDist
             val spanEnd = sub.spanStartDist + sub.spanLength
             forEachMilestone(sub, pierSpacing, max(spanStart, activeStart), min(spanEnd, activeEnd)) { d ->
@@ -539,7 +567,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
     private fun clearHeadroom(
         level: WorldGenLevel, cursor: BlockPos.MutableBlockPos, x: Int, baseY: Int, z: Int, height: Int
     ) {
-        for (dy in 1..height) {
+        for (dy in 0 until height) {
             cursor.set(x, baseY + dy, z)
             val above = level.getBlockState(cursor)
             if (!above.isAir && above.fluidState.isEmpty && !isProtectedBlock(above)) {

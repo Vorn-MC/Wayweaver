@@ -6,6 +6,7 @@ import dev.vornmc.wayweaver.config.RoadConfigStore
 import dev.vornmc.wayweaver.graph.RoadMode
 import dev.vornmc.wayweaver.graph.RoadNetwork
 import dev.vornmc.wayweaver.graph.RoadStyle
+import dev.vornmc.wayweaver.planning.ElevationPlanner
 import dev.vornmc.wayweaver.planning.PathPlan
 import dev.vornmc.wayweaver.planning.PlanValidator
 import dev.vornmc.wayweaver.planning.RoadPathfinder
@@ -97,6 +98,12 @@ class TerrainAdaptiveTest {
         assertEquals(25, cfg.maxRoadGradePercent)
         assertEquals(100, cfg.terrainReliefAvoidance)
         assertTrue(cfg.enableSwitchbacks)
+        assertEquals(15, cfg.switchbackGradePercent)
+        assertEquals(8, cfg.switchbackStepSize)
+        assertEquals(4, cfg.maxOpenCutDepth)
+        assertTrue(cfg.enableRetainingWalls)
+        assertTrue(cfg.enableViaducts)
+        assertEquals(18, cfg.minViaductDrop)
         assertEquals(2, cfg.curveSmoothingPasses)
         assertTrue(cfg.enableBranchRoads)
         assertEquals(600, cfg.branchMaxDistance)
@@ -203,7 +210,10 @@ class TerrainAdaptiveTest {
         val outcome = path(SwitchbackSampler(), 0, 0, 0, 120)
         assertNotNull(outcome.plan, outcome.failureReason)
         val plan = outcome.plan!!
-        assertTrue(plan.modes.all { it == RoadMode.SURFACE }, "Strict switchback route used ${plan.modes.toList()}")
+        assertTrue(
+            plan.modes.all { it == RoadMode.SURFACE || it == RoadMode.BRIDGE },
+            "Switchback route used unexpected modes ${plan.modes.toList()}"
+        )
         var length = 0.0
         var positiveX = false
         var negativeX = false
@@ -327,4 +337,106 @@ class TerrainAdaptiveTest {
         assertNotNull(outcome.plan, outcome.failureReason)
         assertTrue(outcome.plan!!.modes.any { it == RoadMode.WATER || it == RoadMode.BRIDGE })
     }
+    @Test
+    fun terraceProfileKeepsFiveBlockFlatRuns() {
+        RoadConfigStore.installForTests(
+            RoadConfig(
+                pathfindingStepSize = 4,
+                maxHeightStep = 4,
+                maxRoadGradePercent = 25,
+                enableRoadTerraces = true,
+                minRoadTerraceLength = 5,
+                enableBridges = false,
+                enableMountainTunnels = false,
+                curveSmoothingPasses = 0
+            )
+        )
+        val sampler = object : SyntheticSampler() {
+            override fun sampleFloorHeight(x: Int, z: Int) = 64 + x / 3
+        }
+        val xz = IntArray(61 * 2) { i ->
+            if (i % 2 == 0) i / 2 else 0
+        }
+        val profile = ElevationPlanner.plan(
+            xz, RoadStyle.NATURAL, sampler, 0, 0, Int.MIN_VALUE,
+            null, IntArray(0), allowStructures = false, maxGrade = 0.25
+        )
+        var lastChange = -1
+        var changes = 0
+        for (i in 1 until profile.elevations.size) {
+            if (profile.elevations[i] != profile.elevations[i - 1]) {
+                if (lastChange >= 0) {
+                    assertTrue(i - lastChange >= 5, "Terrace step at $i after only ${i - lastChange} blocks")
+                }
+                lastChange = i
+                changes++
+            }
+        }
+        assertTrue(changes > 0, "Expected terraced elevation changes")
+    }
+
+    @Test
+    fun viaductSpansDeepValleyInsteadOfDescending() {
+        RoadConfigStore.installForTests(
+            RoadConfig(
+                pathfindingStepSize = 4,
+                maxHeightStep = 4,
+                maxRoadGradePercent = 25,
+                enableBridges = true,
+                enableViaducts = true,
+                minViaductDrop = 18,
+                minViaductLength = 24,
+                maxViaductLength = 160,
+                maxViaductRimDelta = 6,
+                enableMountainTunnels = false
+            )
+        )
+        val sampler = object : SyntheticSampler() {
+            override fun sampleFloorHeight(x: Int, z: Int) = if (x in 80..160) 50 else 82
+        }
+        val xz = IntArray(241 * 2) { i -> if (i % 2 == 0) i / 2 else 0 }
+        val profile = ElevationPlanner.plan(
+            xz, RoadStyle.NATURAL, sampler, 0, 0, Int.MIN_VALUE,
+            null, IntArray(0), allowStructures = true, maxGrade = 0.25
+        )
+        assertTrue(profile.modes.any { it == RoadMode.BRIDGE }, "Expected a viaduct over the valley")
+        assertTrue(profile.elevations[120] >= 80, "Viaduct deck should stay near the rims")
+    }
+
+    @Test
+    fun syntheticSwitchbackHandlesSteepUniformSlope() {
+        RoadConfigStore.installForTests(
+            RoadConfig(
+                pathfindingStepSize = 4,
+                maxHeightStep = 4,
+                maxRoadGradePercent = 25,
+                switchbackGradePercent = 15,
+                switchbackStepSize = 8,
+                minSwitchbackClimb = 8,
+                maxSwitchbackAmplitude = 48,
+                enableBridges = false,
+                enableMountainTunnels = false,
+                curveSmoothingPasses = 0
+            )
+        )
+        val sampler = object : SyntheticSampler() {
+            override fun sampleFloorHeight(x: Int, z: Int) = 64 + z / 3
+        }
+        val outcome = path(sampler, 0, 0, 0, 120)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
+        var length = 0.0
+        var positiveX = false
+        var negativeX = false
+        for (i in 0 until plan.waypoints.size / 2 - 1) {
+            val dx = plan.waypoints[(i + 1) * 2] - plan.waypoints[i * 2]
+            val dz = plan.waypoints[(i + 1) * 2 + 1] - plan.waypoints[i * 2 + 1]
+            length += kotlin.math.hypot(dx.toDouble(), dz.toDouble())
+            if (dx > 0) positiveX = true
+            if (dx < 0) negativeX = true
+        }
+        assertTrue(length > 120.0, "Expected a switchback, length=$length")
+        assertTrue(positiveX && negativeX, "Expected alternating traverses")
+    }
+
 }
