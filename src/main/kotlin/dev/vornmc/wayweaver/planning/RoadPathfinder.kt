@@ -232,9 +232,9 @@ object RoadPathfinder {
                 RoadConfigStore.config.curveSmoothingPasses,
                 blockedChunks, buildingBoxes, startX, startZ, finalEndX, finalEndZ
             )
-            xz = Geometry.resample(xz, max(2.0, effectiveStepSize().toDouble()))
+            xz = Geometry.resample(xz, 1.0)
         } else {
-            xz = Geometry.resample(xz, max(2.0, effectiveStepSize().toDouble()))
+            xz = Geometry.resample(xz, 1.0)
         }
         if (snapped && xz.size >= 2) {
             xz[xz.size - 2] = finalEndX

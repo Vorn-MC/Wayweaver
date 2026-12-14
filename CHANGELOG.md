@@ -7,6 +7,8 @@
 - Clear headroom from the actual road surface instead of one block above it.
 - Stop using continuous cobblestone edges on natural roads; natural surfaces now mix the biome main material with the biome accent material like the original mod.
 - Reject sheer side slopes in strict routing and penalize milder ones, so hillside roads contour instead of carving staircase cuts.
+- Add one-block road elevation waypoints and terraced surface profiles: elevation changes now happen only after at least `minRoadTerraceLength` flat blocks (default 5).
+- Add `enableRoadTerraces` and `minRoadTerraceLength`; natural roads honor the terraced elevation and use cut/fill when terraces are enabled.
 
 ## 2.1.0-beta.1
 

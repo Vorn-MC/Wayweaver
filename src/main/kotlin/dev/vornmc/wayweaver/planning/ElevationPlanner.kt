@@ -80,6 +80,12 @@ object ElevationPlanner {
 
         smoothSurface(xzWaypoints, modes, y, ground, water, config.maxHeightStep.coerceAtLeast(1), sea, maxGrade)
 
+        if (config.enableRoadTerraces) {
+            val grade = (maxGrade ?: (config.maxRoadGradePercent.coerceIn(1, 100) / 100.0)).coerceAtLeast(0.01)
+            val minRun = max(config.minRoadTerraceLength, kotlin.math.ceil(1.0 / grade).toInt())
+            terraceSurface(modes, y, minRun)
+        }
+
         if (pinnedEndY != Int.MIN_VALUE && count > 0 && modes[count - 1] == RoadMode.SURFACE) {
             y[count - 1] = pinnedEndY
         }
@@ -233,6 +239,32 @@ object ElevationPlanner {
         for (i in y.indices) {
             if (modes[i] == RoadMode.SURFACE && !water[i]) y[i] = max(y[i], ground[i])
             if (modes[i] == RoadMode.WATER) y[i] = max(y[i], sea)
+        }
+    }
+
+    private fun terraceSurface(modes: IntArray, y: IntArray, minRun: Int) {
+        val desired = y.copyOf()
+        var i = 0
+        while (i < y.size) {
+            if (modes[i] != RoadMode.SURFACE) { i++; continue }
+            var end = i
+            while (end + 1 < y.size && modes[end + 1] == RoadMode.SURFACE) end++
+            var level = desired[i]
+            var run = 0
+            for (k in i..end) {
+                if (run >= minRun) {
+                    if (desired[k] > level) {
+                        level++
+                        run = 0
+                    } else if (desired[k] < level) {
+                        level--
+                        run = 0
+                    }
+                }
+                y[k] = level
+                run++
+            }
+            i = end + 1
         }
     }
 

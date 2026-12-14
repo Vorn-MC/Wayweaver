@@ -70,7 +70,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             val z = chunkPos.minBlockZ + (idx shr 4)
             val segment = manager.network.getSegment(choice.sub.segmentId) ?: continue
             val plannedY = if (choice.y == Int.MIN_VALUE) findGroundSurfaceY(level, cursor, x, z) else choice.y
-            val y = if (choice.mode == RoadMode.SURFACE && segment.style == RoadStyle.NATURAL) {
+            val y = if (choice.mode == RoadMode.SURFACE && segment.style == RoadStyle.NATURAL && !config.enableRoadTerraces) {
                 findGroundSurfaceY(level, cursor, x, z)
             } else plannedY
             val biome = level.getBiome(BlockPos(x, y.coerceIn(level.minY + 1, level.maxY - 1), z))
@@ -195,13 +195,14 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             top = if (Math.floorMod(random.toInt(), 3) == 0) materials.accent else materials.filler
         }
         val localSurfaceY = findGroundSurfaceY(level, cursor, x, z)
-        val topY = RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
+        val topY = if (config.enableRoadTerraces) y - 1 else RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
         if (topY < level.minY + 2) return
         cursor.set(x, topY, z)
         val existing = level.getBlockState(cursor)
         if (isProtectedBlock(existing)) return
         level.setBlock(cursor, top, 2)
-        if (segment.style == RoadStyle.ARTIFICIAL && config.enableRoadFoundations && topY > localSurfaceY - 1) {
+        val needsFoundation = segment.style == RoadStyle.ARTIFICIAL || config.enableRoadTerraces
+        if (needsFoundation && config.enableRoadFoundations && topY > localSurfaceY - 1) {
             fillColumnDown(level, cursor, x, z, localSurfaceY - 1, topY - 1, materials.filler)
         }
         clearHeadroom(level, cursor, x, topY + 1, z, config.roadHeadroomHeight)

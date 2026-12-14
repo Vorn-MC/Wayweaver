@@ -217,7 +217,12 @@ object Geometry {
         val count = points.size / 2
         if (count < 2) return points.copyOf()
         val out = ArrayList<Int>()
-        out.add(points[0]); out.add(points[1])
+        fun add(x: Int, z: Int) {
+            if (out.size >= 2 && out[out.size - 2] == x && out[out.size - 1] == z) return
+            out.add(x)
+            out.add(z)
+        }
+        add(points[0], points[1])
         for (i in 0 until count - 1) {
             val x0 = points[i * 2]
             val z0 = points[i * 2 + 1]
@@ -227,8 +232,7 @@ object Geometry {
             val steps = max(1, kotlin.math.ceil(len / maxSegmentLength).toInt())
             for (s in 1..steps) {
                 val t = s.toDouble() / steps
-                out.add((x0 + (x1 - x0) * t).toInt())
-                out.add((z0 + (z1 - z0) * t).toInt())
+                add((x0 + (x1 - x0) * t).toInt(), (z0 + (z1 - z0) * t).toInt())
             }
         }
         return out.toIntArray()
