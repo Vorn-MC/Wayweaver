@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "package": "dev.vornmc.wayweaver.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "minVersion": "0.8",
+  "client": [],
+  "mixins": [
+    "SignBlockEntityAccessor",
+    "SnowAndFreezeFeatureMixin",
+    "StructureTemplatePaletteMixin",
+    "TreeFeatureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

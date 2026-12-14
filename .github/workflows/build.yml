@@ -1,0 +1,23 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: Vorn-MC/.github/.github/workflows/reusable-build-fabric.yml@main
+    with:
+      java-version: "25"
+      artifact-name: wayweaver
+      artifact-path: build/libs/*.jar
+
+  metadata:
+    uses: Vorn-MC/.github/.github/workflows/reusable-metadata-lint.yml@main
+    with:
+      mod-id: wayweaver
+      package-root: src/main/kotlin/dev/vornmc/wayweaver
