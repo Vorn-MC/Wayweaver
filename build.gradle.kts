@@ -16,7 +16,7 @@ repositories {
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:${property("minecraft_version")}")
+    minecraft("com.mojang:minecraft:${libs.versions.minecraft.get()}")
     implementation(libs.fabric.loader)
     implementation(libs.fabric.api)
     implementation(libs.fabric.language.kotlin)
