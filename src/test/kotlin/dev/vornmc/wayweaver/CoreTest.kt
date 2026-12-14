@@ -11,6 +11,7 @@ import dev.vornmc.wayweaver.math.Geometry
 import dev.vornmc.wayweaver.planning.RoadPathfinder
 import dev.vornmc.wayweaver.terrain.BiomeKind
 import dev.vornmc.wayweaver.terrain.TerrainSampler
+import dev.vornmc.wayweaver.worldgen.RoadPlacement
 import net.minecraft.nbt.ByteArrayTag
 import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.StringTag
@@ -65,6 +66,12 @@ class CoreTest {
         assertEquals(1.1, Geometry.computeHalfWidth(3, true), 1e-9)
         assertTrue(Geometry.isCardinal(0, 0, 100, 0))
         assertFalse(Geometry.isCardinal(0, 0, 100, 100))
+    }
+
+    @Test
+    fun roadTopUsesLocalGroundForNaturalRoads() {
+        assertEquals(63, RoadPlacement.roadTopY(RoadStyle.NATURAL, 68, 64))
+        assertEquals(67, RoadPlacement.roadTopY(RoadStyle.ARTIFICIAL, 68, 64))
     }
 
     @Test

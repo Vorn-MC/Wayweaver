@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fix road surfaces sitting one block above the terrain; natural roads now follow the local ground, while artificial roads keep their planned elevation with foundations filled to the ground.
+- Fix bridge decks, water planks and tunnel floors using the same off-by-one surface height.
+- Clear headroom from the actual road surface instead of one block above it.
+
 ## 2.1.0-beta.1
 
 - Add terrain-first routing with cached relief, slope, ravine and peak metrics.
