@@ -139,12 +139,12 @@ object ElevationPlanner {
             if (modes[i] != RoadMode.SURFACE) { i++; continue }
             var bestEnd = -1
             var bestDrop = 0
+            var valley = Int.MAX_VALUE
             var end = i + 1
             while (end < ground.size - 1 && dist[end] - dist[i] <= maxLen) {
+                if (end > i + 1) valley = min(valley, ground[end - 1])
                 val span = dist[end] - dist[i]
                 if (span >= minLen && abs(ground[i] - ground[end]) <= config.maxViaductRimDelta) {
-                    var valley = Int.MAX_VALUE
-                    for (k in i + 1 until end) valley = min(valley, ground[k])
                     val drop = min(ground[i], ground[end]) - valley
                     if (drop >= config.minViaductDrop && drop > bestDrop) {
                         bestDrop = drop
