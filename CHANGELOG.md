@@ -5,6 +5,8 @@
 - Fix road surfaces sitting one block above the terrain; natural roads now follow the local ground, while artificial roads keep their planned elevation with foundations filled to the ground.
 - Fix bridge decks, water planks and tunnel floors using the same off-by-one surface height.
 - Clear headroom from the actual road surface instead of one block above it.
+- Stop using continuous cobblestone edges on natural roads; natural surfaces now mix the biome main material with the biome accent material like the original mod.
+- Reject sheer side slopes in strict routing and penalize milder ones, so hillside roads contour instead of carving staircase cuts.
 
 ## 2.1.0-beta.1
 

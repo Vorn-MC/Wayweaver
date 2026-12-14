@@ -183,11 +183,15 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             val density = if (absPerp > halfWidth * 0.9) config.naturalRoadEdgeDensityPercent else config.naturalRoadDensityPercent
             if (Math.floorMod((random xor (random ushr 32)).toInt(), 100) >= density) return
         }
-        var top = if (outer) materials.edge else materials.top
+        val natural = segment.style == RoadStyle.NATURAL
+        var top = if (!natural && outer) materials.edge else materials.top
         if (config.enableRoadSlabs && Math.floorMod(random.toInt(), 100) < 18) {
             top = materials.slabBottom()
         }
-        if (config.roadWeatheringPercent < 100 && Math.floorMod((random ushr 8).toInt(), 100) >= config.roadWeatheringPercent) {
+        if (natural) {
+            val accentChance = 14 + segment.quality * 3
+            if (Math.floorMod((random ushr 12).toInt(), 100) < accentChance) top = materials.accent
+        } else if (config.roadWeatheringPercent < 100 && Math.floorMod((random ushr 8).toInt(), 100) >= config.roadWeatheringPercent) {
             top = if (Math.floorMod(random.toInt(), 3) == 0) materials.accent else materials.filler
         }
         val localSurfaceY = findGroundSurfaceY(level, cursor, x, z)

@@ -70,7 +70,8 @@ class TerrainCostField(private val sampler: TerrainSampler, val step: Int) {
 
     fun isStrictStepAllowed(
         fromGx: Int, fromGz: Int, toGx: Int, toGz: Int,
-        diagonal: Boolean, maxGrade: Double
+        diagonal: Boolean, maxGrade: Double,
+        startGx: Int, startGz: Int, endGx: Int, endGz: Int
     ): Boolean {
         val from = metrics(fromGx, fromGz)
         val to = metrics(toGx, toGz)
@@ -87,7 +88,21 @@ class TerrainCostField(private val sampler: TerrainSampler, val step: Int) {
         val horizontal = if (diagonal) step * Geometry.SQRT2 else step.toDouble()
         val maxDy = max(1, floor(horizontal * maxGrade * 1.25).toInt())
         if (abs(to.height - from.height) > maxDy) return false
+        val nearEndpoint = abs(toGx - startGx) <= 2 && abs(toGz - startGz) <= 2 ||
+            abs(toGx - endGx) <= 2 && abs(toGz - endGz) <= 2
+        if (!nearEndpoint && sideSlopeDelta(toGx, toGz, toGx - fromGx, toGz - fromGz) >= SHEER_SIDE_DELTA) {
+            return false
+        }
         return true
+    }
+
+    private fun sideSlopeDelta(gx: Int, gz: Int, dx: Int, dz: Int): Int {
+        val px = -dz
+        val pz = dx
+        val here = metrics(gx, gz).height
+        val left = metrics(gx + px, gz + pz).height
+        val right = metrics(gx - px, gz - pz).height
+        return max(abs(left - here), abs(right - here))
     }
 
     fun stepCost(
@@ -111,6 +126,11 @@ class TerrainCostField(private val sampler: TerrainSampler, val step: Int) {
         if (to.water) cost += config.waterAvoidanceStrength * 0.22
         if (to.biome == BiomeKind.MOUNTAIN) cost += config.slopeAvoidanceStrength * 0.10
         if (to.biome == BiomeKind.BADLANDS) cost += 2.0
+
+        val sideDelta = sideSlopeDelta(toGx, toGz, toGx - fromGx, toGz - fromGz)
+        if (sideDelta > MILD_SIDE_DELTA) {
+            cost += (sideDelta - MILD_SIDE_DELTA) * config.slopeAvoidanceStrength * 0.08
+        }
 
         val lookX = cellX(toGx) + DX[heading] * step
         val lookZ = cellZ(toGz) + DZ[heading] * step
@@ -145,6 +165,8 @@ class TerrainCostField(private val sampler: TerrainSampler, val step: Int) {
         const val PROBE_RADIUS = 6
         const val TERRAIN_OBSTACLE_DEPTH = 4
         private const val RELIEF_THRESHOLD = 4
+        private const val MILD_SIDE_DELTA = 4
+        private const val SHEER_SIDE_DELTA = 6
         val DX = intArrayOf(1, -1, 0, 0, 1, 1, -1, -1)
         val DZ = intArrayOf(0, 0, 1, -1, 1, -1, 1, -1)
     }

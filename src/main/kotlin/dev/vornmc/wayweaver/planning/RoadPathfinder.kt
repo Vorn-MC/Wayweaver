@@ -310,7 +310,11 @@ object RoadPathfinder {
                 val ngx = cur.gx + DX[d]
                 val ngz = cur.gz + DZ[d]
                 val diagonal = d >= 4
-                if (!field.isStrictStepAllowed(cur.gx, cur.gz, ngx, ngz, diagonal, maxGrade)) continue
+                if (!field.isStrictStepAllowed(
+                        cur.gx, cur.gz, ngx, ngz, diagonal, maxGrade,
+                        startGx, startGz, endGx, endGz
+                    )
+                ) continue
                 val nx = ngx * step
                 val nz = ngz * step
                 val nKey = Geometry.packXZ(ngx, ngz)
