@@ -9,6 +9,7 @@ import net.minecraft.world.level.biome.Biome
 import net.minecraft.world.level.levelgen.structure.BoundingBox
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece
 import net.minecraft.world.level.levelgen.structure.StructurePiece
+import net.minecraft.world.level.levelgen.structure.StructureStart
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement
 
 class StructureLocator(
@@ -29,7 +30,9 @@ class StructureLocator(
     private val seed = structureState.levelSeed
     private val generator = level.chunkSource.generator
     private val randomState = level.chunkSource.randomState()
-    private val templateManager = level.structureManager
+    private val templateManager: Any = level.javaClass.methods
+        .firstOrNull { it.name == "structureManager" && it.parameterCount == 0 }
+        ?.invoke(level) ?: error("No structure manager accessor")
 
     fun scanRegions(
         entries: List<StructureSelector.Entry>,
@@ -144,20 +147,9 @@ class StructureLocator(
 
     private fun verifyCandidate(chunkPos: ChunkPos, entry: StructureSelector.Entry): LocatedStructure? {
         return try {
-            val start = entry.structure.generate(
-                entry.holder,
-                level.dimension(),
-                level.registryAccess(),
-                generator,
-                generator.biomeSource,
-                randomState,
-                templateManager,
-                seed,
-                chunkPos,
-                0,
-                level
-            ) { biome: Holder<Biome> -> entry.structure.biomes().contains(biome) }
-            if (!start.isValid) return null
+            val start = generateStructure(chunkPos, entry) as? StructureStart
+                ?: return null
+            if (!isValidStart(start)) return null
             val box = start.boundingBox
             val center = box.center
             val centerY = terrain.sampleSurfaceHeight(center.x, center.z)
@@ -183,6 +175,76 @@ class StructureLocator(
         } catch (t: Throwable) {
             Wayweaver.LOGGER.warn("[Wayweaver] Skipped structure verification at {} due to exception", chunkPos, t)
             null
+        }
+    }
+
+    private fun generateStructure(chunkPos: ChunkPos, entry: StructureSelector.Entry): Any? {
+        val predicate = java.util.function.Predicate<Holder<Biome>> { biome ->
+            entry.structure.biomes().contains(biome)
+        }
+        val climateSampler = try {
+            randomState.javaClass.methods
+                .firstOrNull { it.name == "sampler" && it.parameterCount == 0 }
+                ?.invoke(randomState)
+                ?: run {
+                    val contextClass = Class.forName("net.minecraft.world.level.levelgen.densityfunction.SamplerContext")
+                    val empty = contextClass.getField("EMPTY_UNCACHED").get(null)
+                    randomState.javaClass.methods
+                        .first { it.name == "createClimateSampler" && it.parameterCount == 1 }
+                        .invoke(randomState, empty)
+                }
+        } catch (_: Throwable) {
+            null
+        }
+        val base = arrayOf<Any?>(
+            entry.holder,
+            level.dimension(),
+            level.registryAccess(),
+            generator,
+            generator.biomeSource,
+            climateSampler,
+            randomState,
+            templateManager,
+            seed,
+            chunkPos,
+            0,
+            level,
+            predicate
+        )
+        val candidates = listOf(
+            base,
+            arrayOf<Any?>(
+                entry.holder, level.dimension(), level.registryAccess(), generator, generator.biomeSource,
+                randomState, templateManager, seed, chunkPos, 0, level, predicate
+            ),
+            arrayOf<Any?>(
+                entry.holder, level.dimension(), level.registryAccess(), generator, generator.biomeSource,
+                climateSampler, randomState, templateManager, seed, chunkPos, level, predicate
+            )
+        )
+        for (args in candidates) {
+            val method = entry.structure.javaClass.methods.firstOrNull {
+                it.name == "generate" && it.parameterCount == args.size
+            } ?: continue
+            try {
+                return method.invoke(entry.structure, *args)
+            } catch (_: Throwable) {
+                // Try the next known signature for another Minecraft version.
+            }
+        }
+        return null
+    }
+
+    private fun isValidStart(start: Any): Boolean {
+        val method = start.javaClass.methods.firstOrNull {
+            it.name == "isValid" && it.parameterCount == 0
+        } ?: start.javaClass.methods.firstOrNull {
+            it.name == "canBeReferenced" && it.parameterCount == 0
+        }
+        return try {
+            method?.invoke(start) as? Boolean ?: true
+        } catch (_: Throwable) {
+            true
         }
     }
 

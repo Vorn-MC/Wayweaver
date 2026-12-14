@@ -150,13 +150,34 @@ object RoadDecorations {
 
     private fun writeSign(level: WorldGenLevel, pos: BlockPos, lines: List<String>) {
         val be = level.getBlockEntity(pos) as? SignBlockEntity ?: return
-        var text = SignText()
-        for (i in 0 until 4) {
-            text = text.setMessage(i, Component.literal(lines.getOrElse(i) { "" }))
-        }
+        val text = buildSignText(lines)
         val accessor = be as? SignBlockEntityAccessor ?: return
         accessor.`roads$setFrontTextDirect`(text)
         accessor.`roads$setBackTextDirect`(text)
+    }
+
+    private fun buildSignText(lines: List<String>): SignText {
+        val messages = (0 until 4).map { Component.literal(lines.getOrElse(it) { "" }) }
+        val dyeClass = Class.forName("net.minecraft.world.item.DyeColor")
+        val black = dyeClass.getField("BLACK").get(null)
+        val constructor = SignText::class.java.constructors.firstOrNull {
+            it.parameterCount == 4 &&
+                it.parameterTypes[0] == java.util.List::class.java &&
+                it.parameterTypes[1] == java.util.List::class.java
+        }
+        if (constructor != null) {
+            return constructor.newInstance(messages, messages, black, false) as SignText
+        }
+        var text = SignText::class.java.getDeclaredConstructor().newInstance() as SignText
+        val setMessage = SignText::class.java.methods.firstOrNull {
+            it.name == "setMessage" && it.parameterCount == 2
+        }
+        if (setMessage != null) {
+            for (i in 0 until 4) {
+                text = setMessage.invoke(text, i, messages[i]) as SignText
+            }
+        }
+        return text
     }
 
     private fun setIfWritable(level: WorldGenLevel, pos: BlockPos, state: BlockState) {
