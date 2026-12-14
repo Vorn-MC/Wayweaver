@@ -13,7 +13,7 @@ import net.minecraft.server.permissions.Permissions
 
 object RoadCommands {
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
-        val root = dispatcher.register(
+        dispatcher.register(
             Commands.literal("wayweaver")
                 .requires { it.permissions().hasPermission(Permissions.COMMANDS_MODERATOR) }
                 .then(Commands.literal("status").executes { ctx ->
@@ -131,13 +131,6 @@ object RoadCommands {
                     }
                 })
         )
-        for (alias in listOf("roads", "settlementroads")) {
-            dispatcher.register(
-                Commands.literal(alias)
-                    .requires { it.permissions().hasPermission(Permissions.COMMANDS_MODERATOR) }
-                    .redirect(root)
-            )
-        }
     }
 
     private fun manager(ctx: CommandContext<CommandSourceStack>): RoadNetworkManager? {
