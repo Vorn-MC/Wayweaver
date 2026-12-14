@@ -5,11 +5,15 @@ import dev.vornmc.wayweaver.config.RoadConfig
 import dev.vornmc.wayweaver.config.RoadConfigStore
 import dev.vornmc.wayweaver.graph.RoadMode
 import dev.vornmc.wayweaver.graph.RoadNetwork
+import dev.vornmc.wayweaver.graph.RoadSavedData
 import dev.vornmc.wayweaver.graph.RoadStyle
 import dev.vornmc.wayweaver.math.Geometry
 import dev.vornmc.wayweaver.planning.RoadPathfinder
 import dev.vornmc.wayweaver.terrain.BiomeKind
 import dev.vornmc.wayweaver.terrain.TerrainSampler
+import net.minecraft.nbt.ByteArrayTag
+import net.minecraft.nbt.NbtOps
+import net.minecraft.nbt.StringTag
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -131,6 +135,23 @@ class CoreTest {
         assertTrue(net.chunkIndex.subSegments(0, 0).isNotEmpty())
         assertTrue(net.chunkIndex.subSegments(12, 0).isNotEmpty())
         assertEquals(1, net.segmentCount())
+    }
+
+    @Test
+    fun savedDataCodecStoresLargeNetworksAsBytesAndReadsOldStrings() {
+        val net = RoadNetwork()
+        for (i in 0 until 1000) {
+            net.addNode(i * 100, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        }
+        val data = RoadSavedData(net)
+        val encoded = RoadSavedData.CODEC.encodeStart(NbtOps.INSTANCE, data).getOrThrow()
+        assertTrue(encoded is ByteArrayTag, "Large networks must not use the NBT string cap")
+        val decoded = RoadSavedData.CODEC.parse(NbtOps.INSTANCE, encoded).getOrThrow()
+        assertEquals(1000, decoded.network.nodeCount())
+
+        val json = GsonBuilder().serializeSpecialFloatingPointValues().create().toJson(net)
+        val legacy = RoadSavedData.CODEC.parse(NbtOps.INSTANCE, StringTag.valueOf(json)).getOrThrow()
+        assertEquals(1000, legacy.network.nodeCount())
     }
 
     @Test
