@@ -75,10 +75,18 @@ class TerrainCostField(private val sampler: TerrainSampler, val step: Int) {
         val from = metrics(fromGx, fromGz)
         val to = metrics(toGx, toGz)
         if (to.water) return false
+        if (from.ravine > TERRAIN_OBSTACLE_DEPTH || from.peak > TERRAIN_OBSTACLE_DEPTH) return false
+        if (to.ravine > TERRAIN_OBSTACLE_DEPTH || to.peak > TERRAIN_OBSTACLE_DEPTH) return false
+        if (diagonal) {
+            val cornerA = metrics(toGx, fromGz)
+            val cornerB = metrics(fromGx, toGz)
+            if (cornerA.water || cornerB.water) return false
+            if (cornerA.ravine > TERRAIN_OBSTACLE_DEPTH || cornerA.peak > TERRAIN_OBSTACLE_DEPTH) return false
+            if (cornerB.ravine > TERRAIN_OBSTACLE_DEPTH || cornerB.peak > TERRAIN_OBSTACLE_DEPTH) return false
+        }
         val horizontal = if (diagonal) step * Geometry.SQRT2 else step.toDouble()
         val maxDy = max(1, floor(horizontal * maxGrade * 1.25).toInt())
         if (abs(to.height - from.height) > maxDy) return false
-        if (to.ravine > TERRAIN_OBSTACLE_DEPTH || to.peak > TERRAIN_OBSTACLE_DEPTH) return false
         return true
     }
 

@@ -199,11 +199,13 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             dx * dx + dz * dz
         }
         val batch = candidates.take(4)
+        val token = scanToken.get()
         scanRunning.set(true)
         CompletableFuture.supplyAsync({
             locator.scanRegions(entries, batch, 9, center.x, center.z, System.nanoTime() + TimeUnit.SECONDS.toNanos(5))
         }, executor).whenComplete { result, error ->
             level.server.execute {
+                if (scanToken.get() != token) return@execute
                 try {
                     if (error != null) {
                         Wayweaver.LOGGER.warn("[Wayweaver] Dynamic scan failed", error)
@@ -288,7 +290,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
                     generating.set(false)
                     if (activeGenerationId == segment.id) activeGenerationId = -1L
                     network.rebuildChunkIndex()
-                    save()
+                    if (!future.isCancelled && error !is java.util.concurrent.CancellationException) save()
                 }
             }
         }
@@ -336,6 +338,15 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             clearNetwork()
         }
         startInitialScan(force = true)
+    }
+
+    fun stop() {
+        scanToken.incrementAndGet()
+        scanRunning.set(false)
+        generationFuture?.cancel(true)
+        generating.set(false)
+        activeGenerationId = -1L
+        sampler.clear()
     }
 
     fun clearNetwork() {
@@ -440,7 +451,9 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             }
         }
         if (best != null && bestD <= 128.0 * 128.0) {
+            val endpoints = listOfNotNull(network.getNode(best.fromId), network.getNode(best.toId))
             network.segments.remove(best.id)
+            for (node in endpoints) if (node.isJunction()) network.removeIsolatedNode(node.id)
             network.rebuildRuntime()
             save()
             return true
@@ -635,8 +648,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         @JvmStatic
         fun onLevelUnload(level: ServerLevel) {
             val manager = instances.remove(level.dimension()) ?: return
-            manager.generationFuture?.cancel(true)
-            manager.sampler.clear()
+            manager.stop()
         }
 
         @JvmStatic
@@ -652,8 +664,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         @JvmStatic
         fun clearAll() {
             for (manager in instances.values) {
-                manager.generationFuture?.cancel(true)
-                manager.sampler.clear()
+                manager.stop()
             }
             instances.clear()
         }

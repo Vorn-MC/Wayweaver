@@ -300,7 +300,7 @@ class RoadNetwork {
         }
         adjacency = HashMap()
         edgeIndex = HashMap()
-        for (node in nodes.values) adjacency.getOrPut(node.id) { HashSet() }
+        for (node in nodes.values) adjacency[node.id] = HashSet()
         for (seg in segments.values) {
             edgeIndex[edgeKey(seg.fromId, seg.toId)] = seg.id
             adjacency.getOrPut(seg.fromId) { HashSet() }.add(seg.id)
@@ -331,14 +331,14 @@ class RoadNetwork {
             buildingBoxes?.takeIf { it.size >= 4 && it.size % 4 == 0 }?.copyOf() ?: IntArray(0)
         )
         nodes[node.id] = node
-        adjacency.getOrPut(node.id) { HashSet() }
+        adjacency[node.id] = HashSet()
         return node
     }
 
     fun addJunctionNode(x: Int, y: Int, z: Int): RoadNode {
         val node = RoadNode(nextNodeId++, x, y, z, "junction")
         nodes[node.id] = node
-        adjacency.getOrPut(node.id) { HashSet() }
+        adjacency[node.id] = HashSet()
         return node
     }
 
@@ -378,6 +378,7 @@ class RoadNetwork {
         val seg = segments[segmentId] ?: return null
         if (!seg.isReady || seg.waypointCount < 3 || !seg.hasElevationProfile()) return null
         val count = seg.waypointCount
+        if (seg.modes.size != count) return null
         if (waypointIndex <= 0 || waypointIndex >= count - 1) return null
         if (seg.waypointMode(waypointIndex) != RoadMode.SURFACE) return null
         var distStart = 0.0

@@ -288,6 +288,9 @@ object PlanValidator {
             }
         }
         if (strictTerrain) {
+            if (plan.modes.any { it != RoadMode.SURFACE }) {
+                return "Strict route contains a water, bridge or tunnel crossing"
+            }
             val grade = config.maxRoadGradePercent.coerceIn(1, 100) / 100.0
             var i = 0
             while (i < count) {
@@ -310,7 +313,10 @@ object PlanValidator {
         }
         if (blockedChunks != null) {
             for (i in 0 until count) {
-                if (blockedChunks(plan.waypoints[i * 2] shr 4, plan.waypoints[i * 2 + 1] shr 4)) return "Path crosses a loaded chunk"
+                val x = plan.waypoints[i * 2]
+                val z = plan.waypoints[i * 2 + 1]
+                val endpointChunk = (x shr 4) == (endX shr 4) && (z shr 4) == (endZ shr 4)
+                if (!endpointChunk && blockedChunks(x shr 4, z shr 4)) return "Path crosses a loaded chunk"
             }
         }
         if (buildingBoxes != null) {

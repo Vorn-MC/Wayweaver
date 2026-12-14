@@ -5,7 +5,7 @@
 - Add terrain-first routing with cached relief, slope, ravine and peak metrics.
 - Add a direction-aware strict A* pass that avoids water, cliffs, ravines and peaks, with a configurable maximum road grade.
 - Add validated corner smoothing, contouring and switchbacks for steep terrain.
-- Add real T/Y branch roads: a settlement can split an existing road at a junction and connect to it.
+- Add real T/Y branch roads when terrain-adaptive routing is enabled: a settlement can split an existing road at a junction and connect to it.
 - Add `enableTerrainAdaptiveRoads`, `maxRoadGradePercent`, `terrainReliefAvoidance`, `enableSwitchbacks`, `curveSmoothingPasses` and branch-road configuration.
 - Keep the previous routing behaviour available with `enableTerrainAdaptiveRoads=false`.
 

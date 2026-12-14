@@ -313,13 +313,13 @@ object RoadPathfinder {
                 if (!field.isStrictStepAllowed(cur.gx, cur.gz, ngx, ngz, diagonal, maxGrade)) continue
                 val nx = ngx * step
                 val nz = ngz * step
-                if (blockedChunks != null && blockedChunks(nx shr 4, nz shr 4)) continue
+                val nKey = Geometry.packXZ(ngx, ngz)
+                val isGoal = nKey == endKey || goalJunctions?.containsKey(nKey) == true
+                if (!isGoal && blockedChunks != null && blockedChunks(nx shr 4, nz shr 4)) continue
                 if (buildingBoxes != null && hitsBuildingBox(
                         nx, nz, config.buildingAvoidanceMargin, buildingBoxes, startX, startZ, endX, endZ
                     )
                 ) continue
-                val nKey = Geometry.packXZ(ngx, ngz)
-                val isGoal = nKey == endKey || goalJunctions?.containsKey(nKey) == true
                 val cost = field.stepCost(
                     cur.gx, cur.gz, ngx, ngz, d, cur.heading, diagonal,
                     config, roadAvoidance, isGoal
@@ -422,7 +422,8 @@ object RoadPathfinder {
                 val nKey = Geometry.packXZ(ngx, ngz)
                 val nx = ngx * step
                 val nz = ngz * step
-                if (blockedChunks != null && blockedChunks(nx shr 4, nz shr 4)) continue
+                val isGoal = nKey == endKey || goalJunctions?.containsKey(nKey) == true
+                if (!isGoal && blockedChunks != null && blockedChunks(nx shr 4, nz shr 4)) continue
                 if (buildingBoxes != null && hitsBuildingBox(nx, nz, config.buildingAvoidanceMargin, buildingBoxes, startX, startZ, endX, endZ)) continue
 
                 val ny = sampler.sampleSurfaceHeight(nx, nz)

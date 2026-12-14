@@ -97,7 +97,7 @@ object RoadPlanner {
     ): List<RoadSegment> {
         val config = RoadConfigStore.config
         if (config.maxBranchRoadsPerSettlement <= 0 || config.branchMaxDistance <= 0 ||
-            config.branchMinLength <= 0
+            config.branchMinLength <= 0 || (!config.allowArtificialRoads && !config.allowNaturalRoads)
         ) return emptyList()
         val planned = ArrayList<RoadSegment>()
         for (settlement in settlements.sortedBy { it.id }) {
@@ -133,7 +133,7 @@ object RoadPlanner {
         for (seg in network.allSegments()) {
             if (!seg.isReady || seg.id in protectedSegmentIds) continue
             if (seg.fromId == settlement.id || seg.toId == settlement.id) continue
-            if (seg.waypointCount < 3 || !seg.hasElevationProfile()) continue
+            if (seg.waypointCount < 3 || !seg.hasElevationProfile() || seg.modes.size != seg.waypointCount) continue
             val minEndDistance = minLength / 2.0
             for (i in 1 until seg.waypointCount - 1) {
                 if (seg.waypointMode(i) != dev.vornmc.wayweaver.graph.RoadMode.SURFACE) continue
@@ -156,7 +156,7 @@ object RoadPlanner {
                 val branchX = (jx - settlement.blockX()).toDouble()
                 val branchZ = (jz - settlement.blockZ()).toDouble()
                 if (abs(Geometry.angleDot(branchX, branchZ, roadX, roadZ)) > minDot) continue
-                if (crossesOtherSegment(network, settlement, seg, jx, jz)) continue
+                if (crossesOtherSegment(network, settlement, seg, i, jx, jz)) continue
                 best = BranchCandidate(seg, i, dist)
                 bestDistance = dist
             }
@@ -168,6 +168,7 @@ object RoadPlanner {
         network: RoadNetwork,
         settlement: RoadNode,
         target: RoadSegment,
+        junctionIndex: Int,
         junctionX: Int, junctionZ: Int
     ): Boolean {
         for (other in network.allSegments()) {
@@ -180,6 +181,16 @@ object RoadPlanner {
                     )
                 ) return true
             }
+        }
+        // The branch ends on the target at the junction; crossing it anywhere
+        // else would create a second, unintended intersection.
+        for (i in 0 until target.waypointCount - 1) {
+            if (i == junctionIndex - 1 || i == junctionIndex) continue
+            if (Geometry.segmentsIntersect(
+                    settlement.blockX(), settlement.blockZ(), junctionX, junctionZ,
+                    target.waypointX(i), target.waypointZ(i), target.waypointX(i + 1), target.waypointZ(i + 1)
+                )
+            ) return true
         }
         return false
     }

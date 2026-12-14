@@ -116,10 +116,13 @@ object PathSmoother {
                 val t = s.toDouble() / samples
                 val sx = (px + (x - px) * t).roundToInt()
                 val sz = (pz + (z - pz) * t).roundToInt()
-                if (blockedChunks != null && blockedChunks(sx shr 4, sz shr 4)) return false
+                if (blockedChunks != null && !isEndpointChunk(sx, sz, endX, endZ) &&
+                    blockedChunks(sx shr 4, sz shr 4)
+                ) return false
                 if (buildingBoxes != null &&
                     RoadPathfinder.hitsBuildingBox(sx, sz, RoadConfigStore.config.buildingAvoidanceMargin, buildingBoxes, startX, startZ, endX, endZ)
                 ) return false
+                if (sampler.sampleExactFloorHeight(sx, sz) < sampler.seaLevel()) return false
                 val metrics = field.metrics(Math.floorDiv(sx, field.step), Math.floorDiv(sz, field.step))
                 if (metrics.water) return false
                 if (metrics.ravine > TerrainCostField.TERRAIN_OBSTACLE_DEPTH) return false
@@ -149,10 +152,13 @@ object PathSmoother {
         for (i in 0 until curve.size / 2) {
             val x = curve[i * 2]
             val z = curve[i * 2 + 1]
-            if (blockedChunks != null && blockedChunks(x shr 4, z shr 4)) return false
+            if (blockedChunks != null && !isEndpointChunk(x, z, endX, endZ) &&
+                blockedChunks(x shr 4, z shr 4)
+            ) return false
             if (buildingBoxes != null &&
                 RoadPathfinder.hitsBuildingBox(x, z, RoadConfigStore.config.buildingAvoidanceMargin, buildingBoxes, startX, startZ, endX, endZ)
             ) return false
+            if (sampler.sampleExactFloorHeight(x, z) < sampler.seaLevel()) return false
             val metrics = field.metrics(Math.floorDiv(x, field.step), Math.floorDiv(z, field.step))
             if (metrics.water) return false
             if (metrics.ravine > TerrainCostField.TERRAIN_OBSTACLE_DEPTH) return false
@@ -164,6 +170,9 @@ object PathSmoother {
         }
         return true
     }
+
+    private fun isEndpointChunk(x: Int, z: Int, endX: Int, endZ: Int): Boolean =
+        (x shr 4) == (endX shr 4) && (z shr 4) == (endZ shr 4)
 
     private fun lerp(ax: Int, az: Int, bx: Int, bz: Int, t: Double): IntArray =
         intArrayOf((ax + (bx - ax) * t).roundToInt(), (az + (bz - az) * t).roundToInt())

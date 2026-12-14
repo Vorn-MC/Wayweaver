@@ -13,7 +13,7 @@ Wayweaver is a Fabric mod for Minecraft **26.1.2** that connects villages and ot
 - Graph-based road network: villages are nodes, roads are persisted edges. The graph is saved in the level's `SavedData` and survives restarts.
 - Terrain-first routing: a cached relief/slope/ravine/peak cost field, direction-aware A* and a strict terrain-only pass that follows the ground instead of ramping over obstacles.
 - Rounded, validated corners with a configurable grade limit; mountain routes contour and can use switchbacks when a direct climb is too steep.
-- Real T/Y branches: a settlement can split an existing ready road at a surface waypoint and join it through a junction node.
+- Real T/Y branches (with terrain-adaptive routing): a settlement can split an existing ready road at a surface waypoint and join it through a junction node.
 - Legacy routing remains available with `enableTerrainAdaptiveRoads=false`.
 - Natural and artificial road styles, selected per road from a world-seed-stable hash.
 - Biome-aware palettes: grass paths, podzol, sand, red sand, snow, mud, moss, stone bricks, mossy stone bricks, sandstone, red sandstone and matching wood families.

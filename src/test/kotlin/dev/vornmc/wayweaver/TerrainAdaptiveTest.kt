@@ -10,6 +10,7 @@ import dev.vornmc.wayweaver.planning.PathPlan
 import dev.vornmc.wayweaver.planning.PlanValidator
 import dev.vornmc.wayweaver.planning.RoadPathfinder
 import dev.vornmc.wayweaver.planning.RoadPlanner
+import dev.vornmc.wayweaver.math.Geometry
 import dev.vornmc.wayweaver.terrain.BiomeKind
 import dev.vornmc.wayweaver.terrain.TerrainSampler
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -109,6 +110,7 @@ class TerrainAdaptiveTest {
         val outcome = path(CliffGapSampler(), 0, 0, 200, 0)
         assertNotNull(outcome.plan, outcome.failureReason)
         val plan = outcome.plan!!
+        assertTrue(plan.modes.all { it == RoadMode.SURFACE }, "Strict route used ${plan.modes.toList()}")
         for (i in 0 until plan.waypoints.size / 2) {
             val x = plan.waypoints[i * 2]
             val z = plan.waypoints[i * 2 + 1]
@@ -130,10 +132,28 @@ class TerrainAdaptiveTest {
     fun bridgeFallbackCrossesChasm() {
         val outcome = path(ChasmSampler(), 0, 0, 220, 0)
         assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
         assertTrue(
-            outcome.plan!!.modes.any { it == RoadMode.BRIDGE || it == RoadMode.WATER },
-            "Expected a bridge fallback, got ${outcome.plan!!.modes.toList()}"
+            plan.modes.any { it == RoadMode.BRIDGE || it == RoadMode.WATER },
+            "Expected a bridge fallback, got ${plan.modes.toList()}"
         )
+    }
+
+    @Test
+    fun branchGoalCanEnterAGeneratedChunk() {
+        val target = intArrayOf(200, 64, 0)
+        val goals = mapOf(Geometry.packXZ(50, 0) to target)
+        val blocked: (Int, Int) -> Boolean = { cx, cz -> cx == (200 shr 4) && cz == 0 }
+        val outcome = RoadPathfinder.findRoadPath(
+            SyntheticSampler(), RoadStyle.NATURAL,
+            0, 0, -200, -200,
+            0, 0, null, goals, blocked, IntArray(0)
+        )
+        assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
+        assertEquals(200, plan.waypoints[plan.waypoints.size - 2])
+        assertEquals(0, plan.waypoints[plan.waypoints.size - 1])
+        assertTrue(plan.snappedToJunction)
     }
 
     @Test
@@ -162,6 +182,7 @@ class TerrainAdaptiveTest {
         val outcome = path(RidgeSampler(), 0, 0, 200, 0)
         assertNotNull(outcome.plan, outcome.failureReason)
         val plan = outcome.plan!!
+        assertTrue(plan.modes.all { it == RoadMode.SURFACE }, "Strict ridge route used ${plan.modes.toList()}")
         var length = 0.0
         for (i in 0 until plan.waypoints.size / 2 - 1) {
             length += kotlin.math.hypot(
@@ -182,6 +203,7 @@ class TerrainAdaptiveTest {
         val outcome = path(SwitchbackSampler(), 0, 0, 0, 120)
         assertNotNull(outcome.plan, outcome.failureReason)
         val plan = outcome.plan!!
+        assertTrue(plan.modes.all { it == RoadMode.SURFACE }, "Strict switchback route used ${plan.modes.toList()}")
         var length = 0.0
         var positiveX = false
         var negativeX = false
