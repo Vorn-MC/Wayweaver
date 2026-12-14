@@ -264,6 +264,35 @@ class TerrainAdaptiveTest {
     }
 
     @Test
+    fun legacyModeDoesNotCreateBranches() {
+        RoadConfigStore.installForTests(
+            RoadConfigStore.config.copy(
+                enableTerrainAdaptiveRoads = false,
+                maxConnectionDistance = 50,
+                enableBranchRoads = true,
+                branchMaxDistance = 200,
+                branchMinLength = 60
+            )
+        )
+        val net = RoadNetwork()
+        val a = net.addNode(0, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val b = net.addNode(200, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        net.addNode(100, 64, 100, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val original = net.addPlannedSegment(a.id, b.id, RoadStyle.NATURAL, 3, 5, 7)!!
+        net.completeSegment(
+            original.id,
+            intArrayOf(0, 0, 100, 0, 200, 0),
+            intArrayOf(64, 64, 64),
+            intArrayOf(RoadMode.SURFACE, RoadMode.SURFACE, RoadMode.SURFACE),
+            0, 0, false, false
+        )
+        net.rebuildRuntime()
+        assertTrue(RoadPlanner.planNetwork(net, 12345L).isEmpty())
+        assertNotNull(net.getSegment(original.id))
+        assertFalse(net.allNodes().any { it.isJunction() })
+    }
+
+    @Test
     fun legacyModeStillCrossesWater() {
         RoadConfigStore.installForTests(
             RoadConfigStore.config.copy(

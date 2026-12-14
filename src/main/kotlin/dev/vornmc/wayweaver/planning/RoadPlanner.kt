@@ -80,7 +80,7 @@ object RoadPlanner {
                 createSegment(network, edge.a, edge.b, worldSeed, width, false)?.let { newlyPlanned.add(it) }
             }
         }
-        if (config.enableBranchRoads) {
+        if (config.enableBranchRoads && config.enableTerrainAdaptiveRoads) {
             newlyPlanned.addAll(planBranches(network, nodes, worldSeed, width, protectedSegmentIds))
         }
         return newlyPlanned

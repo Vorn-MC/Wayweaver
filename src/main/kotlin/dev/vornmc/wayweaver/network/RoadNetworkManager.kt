@@ -498,7 +498,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             )
         }
         val goals = HashMap<Long, IntArray>()
-        for (node in network.allNodes()) {
+        for (node in network.allSettlements()) {
             if (node.id == fromId || node.id == toId) continue
             if (network.segmentsForNode(node.id).isEmpty()) continue
             goals[Geometry.packXZ(Math.floorDiv(node.x, step), Math.floorDiv(node.z, step))] =
