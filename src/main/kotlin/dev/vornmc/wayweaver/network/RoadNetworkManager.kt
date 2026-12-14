@@ -128,7 +128,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
             network.initialized = true
             network.rebuildChunkIndex()
             save()
-            notifyPlayers("Settlement scan complete: ${network.nodeCount()} settlements")
+            notifyPlayers("Settlement scan complete: ${network.settlementCount()} settlements")
             return
         }
         val end = min(currentScanRegions.size, scanIndex + SCAN_BATCH_REGIONS)
@@ -148,7 +148,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
                     } else if (result != null) {
                         val maxTracked = RoadConfigStore.config.maxTrackedSettlements
                         for (structure in result.structures) {
-                            if (maxTracked > 0 && network.nodeCount() >= maxTracked) break
+                            if (maxTracked > 0 && network.settlementCount() >= maxTracked) break
                             network.addNode(
                                 structure.x, structure.y, structure.z, structure.structureId,
                                 structure.exits, structure.structureBounds, structure.buildingBoxes,
@@ -210,7 +210,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
                     } else if (result != null) {
                         val maxTracked = RoadConfigStore.config.maxTrackedSettlements
                         for (structure in result.structures) {
-                            if (maxTracked > 0 && network.nodeCount() >= maxTracked) break
+                            if (maxTracked > 0 && network.settlementCount() >= maxTracked) break
                             network.addNode(
                                 structure.x, structure.y, structure.z, structure.structureId,
                                 structure.exits, structure.structureBounds, structure.buildingBoxes,
@@ -374,7 +374,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         val planned = network.countByStatus(RoadStatus.PLANNED)
         val failed = network.countByStatus(RoadStatus.FAILED)
         return listOf(
-            "Settlements: ${network.nodeCount()}",
+            "Settlements: ${network.settlementCount()}",
             "Wayweaver: $ready ready, $planned planned, $failed failed",
             "Scanned regions: ${network.scannedRegionCount()}",
             "Generated chunks: ${network.generatedChunkCount()}",
@@ -386,7 +386,7 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         )
     }
 
-    fun settlementLines(): List<String> = network.allNodes().sortedBy { it.id }.map { node ->
+    fun settlementLines(): List<String> = network.allSettlements().sortedBy { it.id }.map { node ->
         val degree = network.segmentsForNode(node.id).count { !it.isFailed }
         "#${node.id} ${node.structureType} @ ${node.x}, ${node.y}, ${node.z} (${degree} roads, ${node.exits.size} exits)"
     }
@@ -487,6 +487,13 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
 
     private fun buildGoalJunctions(network: RoadNetwork, fromId: Long, toId: Long): Map<Long, IntArray> {
         val step = RoadPathfinder.effectiveStepSize()
+        val target = network.getNode(toId)
+        if (target?.isJunction() == true) {
+            return mapOf(
+                Geometry.packXZ(Math.floorDiv(target.x, step), Math.floorDiv(target.z, step)) to
+                    intArrayOf(target.x, target.y, target.z)
+            )
+        }
         val goals = HashMap<Long, IntArray>()
         for (node in network.allNodes()) {
             if (node.id == fromId || node.id == toId) continue

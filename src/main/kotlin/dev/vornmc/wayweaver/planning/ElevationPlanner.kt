@@ -22,7 +22,9 @@ object ElevationPlanner {
         endExclusion: Int,
         pinnedEndY: Int,
         blockedChunks: ((Int, Int) -> Boolean)?,
-        buildingBoxes: IntArray?
+        buildingBoxes: IntArray?,
+        allowStructures: Boolean = true,
+        maxGrade: Double? = null
     ): ElevationProfile {
         val config = RoadConfigStore.config
         val count = xzWaypoints.size / 2
@@ -55,11 +57,11 @@ object ElevationPlanner {
         val activeStart = max(0, startExclusion) + 4.0
         val activeEnd = dist[count - 1] - (max(0, endExclusion) + 4.0)
 
-        if (config.enableBridges && activeEnd > activeStart + config.minBridgeLength) {
+        if (allowStructures && config.enableBridges && activeEnd > activeStart + config.minBridgeLength) {
             markWaterBridges(xzWaypoints, ground, floor, water, dist, sea, modes, y, activeStart, activeEnd)
             markRavineBridges(xzWaypoints, ground, dist, modes, y, activeStart, activeEnd)
         }
-        if (config.enableMountainTunnels && activeEnd > activeStart + 16) {
+        if (allowStructures && config.enableMountainTunnels && activeEnd > activeStart + 16) {
             markTunnels(ground, dist, modes, y, activeStart, activeEnd)
         }
 
@@ -76,7 +78,7 @@ object ElevationPlanner {
             levelArtificial(xzWaypoints, ground, floor, water, modes, y, activeStart, activeEnd, sampler)
         }
 
-        smoothSurface(modes, y, ground, water, config.maxHeightStep.coerceAtLeast(1), sea)
+        smoothSurface(xzWaypoints, modes, y, ground, water, config.maxHeightStep.coerceAtLeast(1), sea, maxGrade)
 
         if (pinnedEndY != Int.MIN_VALUE && count > 0 && modes[count - 1] == RoadMode.SURFACE) {
             y[count - 1] = pinnedEndY
@@ -207,16 +209,26 @@ object ElevationPlanner {
     }
 
     private fun smoothSurface(
-        modes: IntArray, y: IntArray, ground: IntArray, water: BooleanArray,
-        maxStep: Int, sea: Int
+        xz: IntArray, modes: IntArray, y: IntArray, ground: IntArray, water: BooleanArray,
+        maxStep: Int, sea: Int, maxGrade: Double?
     ) {
+        fun limit(i: Int, previous: Int): Int {
+            if (maxGrade == null) return maxStep
+            val horizontal = hypot(
+                (xz[i * 2] - xz[previous * 2]).toDouble(),
+                (xz[i * 2 + 1] - xz[previous * 2 + 1]).toDouble()
+            )
+            return min(maxStep, max(1, kotlin.math.floor(horizontal * maxGrade * 1.25).toInt()))
+        }
         for (i in 1 until y.size) {
             if (modes[i] != RoadMode.SURFACE || modes[i - 1] != RoadMode.SURFACE) continue
-            y[i] = y[i].coerceIn(y[i - 1] - maxStep, y[i - 1] + maxStep)
+            val step = limit(i, i - 1)
+            y[i] = y[i].coerceIn(y[i - 1] - step, y[i - 1] + step)
         }
         for (i in y.size - 2 downTo 0) {
             if (modes[i] != RoadMode.SURFACE || modes[i + 1] != RoadMode.SURFACE) continue
-            y[i] = y[i].coerceIn(y[i + 1] - maxStep, y[i + 1] + maxStep)
+            val step = limit(i, i + 1)
+            y[i] = y[i].coerceIn(y[i + 1] - step, y[i + 1] + step)
         }
         for (i in y.indices) {
             if (modes[i] == RoadMode.SURFACE && !water[i]) y[i] = max(y[i], ground[i])
@@ -251,13 +263,16 @@ object ElevationPlanner {
 }
 
 object PlanValidator {
+    private const val GRADE_WINDOW = 16.0
+
     fun validate(
         plan: PathPlan,
         style: RoadStyle,
         startX: Int, startZ: Int, endX: Int, endZ: Int,
         startExclusion: Int, endExclusion: Int,
         blockedChunks: ((Int, Int) -> Boolean)?,
-        buildingBoxes: IntArray?
+        buildingBoxes: IntArray?,
+        strictTerrain: Boolean = false
     ): String? {
         val count = plan.waypoints.size / 2
         if (count < 2) return "Path has fewer than two waypoints"
@@ -267,7 +282,30 @@ object PlanValidator {
         val maxStep = max(2, config.maxHeightStep * 2)
         for (i in 1 until count) {
             if (plan.modes[i] == RoadMode.SURFACE && plan.modes[i - 1] == RoadMode.SURFACE) {
-                if (abs(plan.elevations[i] - plan.elevations[i - 1]) > maxStep) return "Surface slope exceeds limit"
+                if (abs(plan.elevations[i] - plan.elevations[i - 1]) > maxStep) {
+                    return "Surface slope exceeds limit at $i: ${plan.elevations[i - 1]} -> ${plan.elevations[i]} (${plan.waypoints[(i - 1) * 2]},${plan.waypoints[(i - 1) * 2 + 1]}) -> (${plan.waypoints[i * 2]},${plan.waypoints[i * 2 + 1]})"
+                }
+            }
+        }
+        if (strictTerrain) {
+            val grade = config.maxRoadGradePercent.coerceIn(1, 100) / 100.0
+            var i = 0
+            while (i < count) {
+                if (plan.modes[i] != RoadMode.SURFACE) { i++; continue }
+                var j = i + 1
+                while (j < count) {
+                    if (plan.modes[j] == RoadMode.SURFACE) {
+                        val dist = hypot(
+                            (plan.waypoints[j * 2] - plan.waypoints[i * 2]).toDouble(),
+                            (plan.waypoints[j * 2 + 1] - plan.waypoints[i * 2 + 1]).toDouble()
+                        )
+                        if (dist >= GRADE_WINDOW && abs(plan.elevations[j] - plan.elevations[i]) / dist > grade * 1.10) {
+                            return "Sustained grade exceeds limit"
+                        }
+                    }
+                    j++
+                }
+                i++
             }
         }
         if (blockedChunks != null) {

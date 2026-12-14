@@ -1,0 +1,263 @@
+package dev.vornmc.wayweaver
+
+import dev.vornmc.wayweaver.config.RoadConfig
+import dev.vornmc.wayweaver.config.RoadConfigStore
+import dev.vornmc.wayweaver.graph.RoadMode
+import dev.vornmc.wayweaver.graph.RoadNetwork
+import dev.vornmc.wayweaver.graph.RoadStyle
+import dev.vornmc.wayweaver.planning.PathPlan
+import dev.vornmc.wayweaver.planning.PlanValidator
+import dev.vornmc.wayweaver.planning.RoadPathfinder
+import dev.vornmc.wayweaver.planning.RoadPlanner
+import dev.vornmc.wayweaver.terrain.BiomeKind
+import dev.vornmc.wayweaver.terrain.TerrainSampler
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+
+class TerrainAdaptiveTest {
+    private open class SyntheticSampler : TerrainSampler {
+        override fun seaLevel() = 63
+        override fun minY() = -64
+        override fun maxY() = 320
+        override fun sampleSurfaceHeight(x: Int, z: Int) = maxOf(seaLevel(), sampleFloorHeight(x, z))
+        override fun sampleFloorHeight(x: Int, z: Int) = 64
+        override fun sampleExactFloorHeight(x: Int, z: Int) = sampleFloorHeight(x, z)
+        override fun sampleExactHeight(x: Int, z: Int) = sampleSurfaceHeight(x, z)
+        override fun sampleBiomeKind(x: Int, y: Int, z: Int) = BiomeKind.TEMPERATE
+    }
+
+    private class CliffGapSampler : SyntheticSampler() {
+        override fun sampleFloorHeight(x: Int, z: Int): Int {
+            if (x in 80..120 && (z < 30 || z > 50)) return 90
+            return 64
+        }
+    }
+
+    private class ChasmSampler : SyntheticSampler() {
+        override fun sampleFloorHeight(x: Int, z: Int): Int {
+            if (x in 100..140) return 50
+            return 64
+        }
+    }
+
+    private class SwitchbackSampler : SyntheticSampler() {
+        override fun sampleFloorHeight(x: Int, z: Int): Int {
+            if (z < 20) return 64
+            if (z < 60) return if (x in 10..30) 64 + (z - 20) / 4 else 100
+            if (z < 64) return if (x in -30..30) 74 else 100
+            if (z < 100) return if (x in -30..-10) 74 + (z - 64) / 4 else 100
+            if (z <= 120) return if (x in -30..30) 84 else 100
+            return 100
+        }
+    }
+
+    private class RidgeSampler : SyntheticSampler() {
+        override fun sampleFloorHeight(x: Int, z: Int): Int {
+            val ridge = 28 - (kotlin.math.abs(x - 100) + kotlin.math.abs(z)) / 2
+            return 64 + maxOf(0, ridge)
+        }
+    }
+
+    @BeforeEach
+    fun setUp() {
+        RoadConfigStore.installForTests(
+            RoadConfig(
+                maxConnectionDistance = 4000,
+                pathfindingMaxExpansions = 50000,
+                pathfindingStepSize = 4,
+                maxHeightStep = 4,
+                enableBridges = true,
+                enableMountainTunnels = false,
+                minBridgeLength = 10,
+                maxBridgeLength = 120,
+                maxRoadGradePercent = 25,
+                curveSmoothingPasses = 2,
+                roadWidth = 3
+            )
+        )
+    }
+
+    private fun path(sampler: TerrainSampler, x0: Int, z0: Int, x1: Int, z1: Int) =
+        RoadPathfinder.findRoadPath(
+            sampler, RoadStyle.NATURAL, x0, z0, x1, z1,
+            0, 0, null, null, null, IntArray(0)
+        )
+
+    @Test
+    fun strictRouteDetoursAroundCliffThroughGap() {
+        val outcome = path(CliffGapSampler(), 0, 0, 200, 0)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
+        for (i in 0 until plan.waypoints.size / 2) {
+            val x = plan.waypoints[i * 2]
+            val z = plan.waypoints[i * 2 + 1]
+            assertFalse(x in 80..120 && (z < 30 || z > 50), "Waypoint $x,$z is inside the cliff")
+        }
+    }
+
+    @Test
+    fun strictRouteFailsAcrossChasmWithoutBridgesOrTunnels() {
+        RoadConfigStore.installForTests(
+            RoadConfigStore.config.copy(enableBridges = false, enableMountainTunnels = false)
+        )
+        val outcome = path(ChasmSampler(), 0, 0, 220, 0)
+        assertNull(outcome.plan)
+        assertTrue(outcome.failureReason.contains("disabled") || outcome.failureReason.contains("No terrain-only"))
+    }
+
+    @Test
+    fun bridgeFallbackCrossesChasm() {
+        val outcome = path(ChasmSampler(), 0, 0, 220, 0)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        assertTrue(
+            outcome.plan!!.modes.any { it == RoadMode.BRIDGE || it == RoadMode.WATER },
+            "Expected a bridge fallback, got ${outcome.plan!!.modes.toList()}"
+        )
+    }
+
+    @Test
+    fun sustainedGradeIsRejectedByValidator() {
+        val steep = PathPlan(
+            intArrayOf(0, 0, 16, 0, 32, 0),
+            intArrayOf(64, 72, 80),
+            intArrayOf(RoadMode.SURFACE, RoadMode.SURFACE, RoadMode.SURFACE),
+            false
+        )
+        assertEquals(
+            "Sustained grade exceeds limit",
+            PlanValidator.validate(steep, RoadStyle.NATURAL, 0, 0, 32, 0, 0, 0, null, null, true)
+        )
+        val acceptable = PathPlan(
+            intArrayOf(0, 0, 16, 0, 32, 0),
+            intArrayOf(64, 68, 72),
+            intArrayOf(RoadMode.SURFACE, RoadMode.SURFACE, RoadMode.SURFACE),
+            false
+        )
+        assertNull(PlanValidator.validate(acceptable, RoadStyle.NATURAL, 0, 0, 32, 0, 0, 0, null, null, true))
+    }
+
+    @Test
+    fun ridgeRouteIsLongerThanStraightLineAndKeepsGrade() {
+        val outcome = path(RidgeSampler(), 0, 0, 200, 0)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
+        var length = 0.0
+        for (i in 0 until plan.waypoints.size / 2 - 1) {
+            length += kotlin.math.hypot(
+                (plan.waypoints[(i + 1) * 2] - plan.waypoints[i * 2]).toDouble(),
+                (plan.waypoints[(i + 1) * 2 + 1] - plan.waypoints[i * 2 + 1]).toDouble()
+            )
+        }
+        assertTrue(length > 200.0, "Expected a contour detour, length=$length")
+        assertNull(
+            PlanValidator.validate(
+                plan, RoadStyle.NATURAL, 0, 0, 200, 0, 0, 0, null, null, true
+            )
+        )
+    }
+
+    @Test
+    fun switchbackUsesAReversingTraverse() {
+        val outcome = path(SwitchbackSampler(), 0, 0, 0, 120)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        val plan = outcome.plan!!
+        var length = 0.0
+        var positiveX = false
+        var negativeX = false
+        for (i in 0 until plan.waypoints.size / 2 - 1) {
+            val dx = plan.waypoints[(i + 1) * 2] - plan.waypoints[i * 2]
+            val dz = plan.waypoints[(i + 1) * 2 + 1] - plan.waypoints[i * 2 + 1]
+            length += kotlin.math.hypot(dx.toDouble(), dz.toDouble())
+            if (dx > 0) positiveX = true
+            if (dx < 0) negativeX = true
+        }
+        assertTrue(length > 120.0, "Expected a switchback, length=$length")
+        assertTrue(positiveX && negativeX, "Expected a direction reversal")
+    }
+
+    @Test
+    fun branchSplitsExistingSegmentAtJunction() {
+        RoadConfigStore.installForTests(
+            RoadConfigStore.config.copy(
+                maxConnectionDistance = 50,
+                enableBranchRoads = true,
+                branchMaxDistance = 200,
+                branchMinLength = 60,
+                branchMinAngleDegrees = 30,
+                maxBranchRoadsPerSettlement = 1,
+                maxRoadsPerSettlement = 3
+            )
+        )
+        val net = RoadNetwork()
+        val a = net.addNode(0, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val b = net.addNode(200, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val c = net.addNode(100, 64, 100, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val original = net.addPlannedSegment(a.id, b.id, RoadStyle.NATURAL, 3, 5, 7)!!
+        net.completeSegment(
+            original.id,
+            intArrayOf(0, 0, 100, 0, 200, 0),
+            intArrayOf(64, 64, 64),
+            intArrayOf(RoadMode.SURFACE, RoadMode.SURFACE, RoadMode.SURFACE),
+            0, 0, false, false
+        )
+        net.rebuildRuntime()
+
+        val planned = RoadPlanner.planNetwork(net, 12345L)
+        assertEquals(1, planned.size)
+        assertNull(net.getSegment(original.id))
+        assertEquals(3, net.settlementCount())
+        val junction = net.allNodes().single { it.isJunction() }
+        assertEquals(100, junction.x)
+        assertEquals(0, junction.z)
+        assertEquals(3, net.segmentCount())
+        assertEquals(1, net.segmentsForNode(c.id).count { !it.isFailed })
+    }
+
+    @Test
+    fun branchDisabledDoesNotSplitSegment() {
+        RoadConfigStore.installForTests(
+            RoadConfigStore.config.copy(
+                maxConnectionDistance = 50,
+                enableBranchRoads = false,
+                branchMaxDistance = 200,
+                branchMinLength = 60
+            )
+        )
+        val net = RoadNetwork()
+        val a = net.addNode(0, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val b = net.addNode(200, 64, 0, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        net.addNode(100, 64, 100, "minecraft:village_plains", emptyList(), IntArray(0), IntArray(0), 48)
+        val original = net.addPlannedSegment(a.id, b.id, RoadStyle.NATURAL, 3, 5, 7)!!
+        net.completeSegment(
+            original.id,
+            intArrayOf(0, 0, 100, 0, 200, 0),
+            intArrayOf(64, 64, 64),
+            intArrayOf(RoadMode.SURFACE, RoadMode.SURFACE, RoadMode.SURFACE),
+            0, 0, false, false
+        )
+        net.rebuildRuntime()
+
+        assertTrue(RoadPlanner.planNetwork(net, 12345L).isEmpty())
+        assertNotNull(net.getSegment(original.id))
+        assertFalse(net.allNodes().any { it.isJunction() })
+    }
+
+    @Test
+    fun legacyModeStillCrossesWater() {
+        RoadConfigStore.installForTests(
+            RoadConfigStore.config.copy(
+                enableTerrainAdaptiveRoads = false,
+                enableBridges = false,
+                enableMountainTunnels = false
+            )
+        )
+        val outcome = path(ChasmSampler(), 0, 0, 220, 0)
+        assertNotNull(outcome.plan, outcome.failureReason)
+        assertTrue(outcome.plan!!.modes.any { it == RoadMode.WATER || it == RoadMode.BRIDGE })
+    }
+}
