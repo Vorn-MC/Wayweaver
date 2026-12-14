@@ -1,25 +1,30 @@
 {
   "schemaVersion": 1,
-  "id": "roads",
+  "id": "wayweaver",
   "version": "${version}",
   "name": "Wayweaver",
   "description": "Procedurally generates scenic, terrain-following roads connecting villages and structures across your world.",
   "authors": [
-    "Vorn"
+    "VornMC"
+  ],
+  "contributors": [
+    "YoannDev90"
   ],
   "contact": {
-    "homepage": "https://github.com/Vorn-MC/Wayweaver"
+    "homepage": "https://github.com/Vorn-MC/Wayweaver",
+    "sources": "https://github.com/Vorn-MC/Wayweaver",
+    "issues": "https://github.com/Vorn-MC/Wayweaver/issues"
   },
   "license": "CC0-1.0",
-  "icon": "assets/roads/icon.png",
+  "icon": "assets/wayweaver/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
-      "dev.vorn.roads.fabric.RoadsFabric"
+      "dev.vornmc.wayweaver.fabric.WayweaverFabric"
     ]
   },
   "mixins": [
-    "roads.mixins.json"
+    "wayweaver.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=0.20.1",

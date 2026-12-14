@@ -1,0 +1,291 @@
+package dev.vornmc.wayweaver.planning
+
+import dev.vornmc.wayweaver.config.RoadConfigStore
+import dev.vornmc.wayweaver.graph.RoadMode
+import dev.vornmc.wayweaver.graph.RoadStyle
+import dev.vornmc.wayweaver.terrain.TerrainSampler
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+data class ElevationProfile(val waypoints: IntArray, val elevations: IntArray, val modes: IntArray)
+
+object ElevationPlanner {
+    fun plan(
+        xzWaypoints: IntArray,
+        style: RoadStyle,
+        sampler: TerrainSampler,
+        startExclusion: Int,
+        endExclusion: Int,
+        pinnedEndY: Int,
+        blockedChunks: ((Int, Int) -> Boolean)?,
+        buildingBoxes: IntArray?
+    ): ElevationProfile {
+        val config = RoadConfigStore.config
+        val count = xzWaypoints.size / 2
+        if (count < 2) return ElevationProfile(xzWaypoints, IntArray(0), IntArray(0))
+
+        val ground = IntArray(count)
+        val floor = IntArray(count)
+        val water = BooleanArray(count)
+        val dist = DoubleArray(count)
+        val sea = sampler.seaLevel()
+
+        for (i in 0 until count) {
+            val x = xzWaypoints[i * 2]
+            val z = xzWaypoints[i * 2 + 1]
+            ground[i] = sampler.sampleSurfaceHeight(x, z)
+            floor[i] = sampler.sampleFloorHeight(x, z)
+            water[i] = floor[i] < sea
+            if (i > 0) {
+                dist[i] = dist[i - 1] + hypot(
+                    (x - xzWaypoints[(i - 1) * 2]).toDouble(),
+                    (z - xzWaypoints[(i - 1) * 2 + 1]).toDouble()
+                )
+            }
+        }
+
+        val modes = IntArray(count)
+        val y = IntArray(count)
+        for (i in 0 until count) y[i] = ground[i]
+
+        val activeStart = max(0, startExclusion) + 4.0
+        val activeEnd = dist[count - 1] - (max(0, endExclusion) + 4.0)
+
+        if (config.enableBridges && activeEnd > activeStart + config.minBridgeLength) {
+            markWaterBridges(xzWaypoints, ground, floor, water, dist, sea, modes, y, activeStart, activeEnd)
+            markRavineBridges(xzWaypoints, ground, dist, modes, y, activeStart, activeEnd)
+        }
+        if (config.enableMountainTunnels && activeEnd > activeStart + 16) {
+            markTunnels(ground, dist, modes, y, activeStart, activeEnd)
+        }
+
+        // Mark remaining water points as plank crossings.
+        for (i in 0 until count) {
+            if (water[i] && modes[i] == RoadMode.SURFACE) {
+                modes[i] = RoadMode.WATER
+                y[i] = max(sea, floor[i])
+            }
+        }
+
+        // Natural roads follow the ground; artificial roads get a gentle envelope.
+        if (style == RoadStyle.ARTIFICIAL) {
+            levelArtificial(xzWaypoints, ground, floor, water, modes, y, activeStart, activeEnd, sampler)
+        }
+
+        smoothSurface(modes, y, ground, water, config.maxHeightStep.coerceAtLeast(1), sea)
+
+        if (pinnedEndY != Int.MIN_VALUE && count > 0 && modes[count - 1] == RoadMode.SURFACE) {
+            y[count - 1] = pinnedEndY
+        }
+        // Keep bridges and tunnels continuous and above their endpoints.
+        smoothStructureSpans(modes, y)
+
+        return ElevationProfile(xzWaypoints.copyOf(), y, modes)
+    }
+
+    private fun markWaterBridges(
+        xz: IntArray, ground: IntArray, floor: IntArray, water: BooleanArray,
+        dist: DoubleArray, sea: Int, modes: IntArray, y: IntArray,
+        activeStart: Double, activeEnd: Double
+    ) {
+        val config = RoadConfigStore.config
+        var i = 0
+        while (i < water.size) {
+            if (!water[i]) { i++; continue }
+            val start = i
+            while (i < water.size && water[i]) i++
+            val end = i - 1
+            val spanLen = dist[end] - dist[start]
+            if (spanLen < config.minBridgeLength || dist[start] < activeStart || dist[end] > activeEnd) {
+                continue
+            }
+            if (spanLen > config.maxBridgeLength) continue
+            val rimLeft = if (start > 0) ground[start - 1] else sea + 2
+            val rimRight = if (end + 1 < ground.size) ground[end + 1] else sea + 2
+            val base = max(max(rimLeft, rimRight), sea + 2)
+            val arch = min(config.maxBridgeArchHeight.toDouble(), spanLen / 9.0)
+            for (k in start..end) {
+                val t = if (end > start) (dist[k] - dist[start]) / spanLen else 0.5
+                modes[k] = RoadMode.BRIDGE
+                y[k] = (base + sin(Math.PI * t) * arch).roundToInt()
+            }
+        }
+    }
+
+    private fun markRavineBridges(
+        xz: IntArray, ground: IntArray, dist: DoubleArray,
+        modes: IntArray, y: IntArray, activeStart: Double, activeEnd: Double
+    ) {
+        val config = RoadConfigStore.config
+        val minLen = config.minBridgeLength.toDouble()
+        val maxLen = config.maxBridgeLength.toDouble()
+        var i = 1
+        while (i < ground.size - 1) {
+            if (modes[i] != RoadMode.SURFACE) { i++; continue }
+            val left = ground[i - 1]
+            val right = ground[i + 1]
+            val drop = max(left, right) - ground[i]
+            if (drop < config.minBridgeDrop) { i++; continue }
+            val start = i
+            var end = i
+            while (end + 1 < ground.size && modes[end + 1] == RoadMode.SURFACE &&
+                max(left, right) - ground[end + 1] >= config.minBridgeDrop * 0.6
+            ) end++
+            val spanLen = dist[end] - dist[start - 1]
+            if (spanLen in minLen..maxLen && dist[start] >= activeStart && dist[end] <= activeEnd) {
+                val base = max(left, right)
+                val arch = min(config.maxBridgeArchHeight.toDouble(), spanLen / 10.0)
+                for (k in start..end) {
+                    val t = if (end > start) (dist[k] - dist[start]) / (dist[end] - dist[start]) else 0.5
+                    modes[k] = RoadMode.BRIDGE
+                    y[k] = (base + sin(Math.PI * t) * arch).roundToInt()
+                }
+            }
+            i = end + 1
+        }
+    }
+
+    private fun markTunnels(
+        ground: IntArray, dist: DoubleArray, modes: IntArray, y: IntArray,
+        activeStart: Double, activeEnd: Double
+    ) {
+        val config = RoadConfigStore.config
+        val minHeight = config.minTunnelMountainHeight
+        val maxLen = config.maxTunnelLength.toDouble()
+        var i = 2
+        while (i < ground.size - 2) {
+            if (modes[i] != RoadMode.SURFACE) { i++; continue }
+            val left = ground[i - 2]
+            val right = ground[i + 2]
+            if (ground[i] - min(left, right) < minHeight) { i++; continue }
+            val start = i
+            var end = i
+            var peak = ground[i]
+            while (end + 1 < ground.size - 1 && modes[end + 1] == RoadMode.SURFACE &&
+                ground[end + 1] - min(left, right) >= minHeight * 0.7
+            ) {
+                end++
+                peak = max(peak, ground[end])
+            }
+            val spanLen = dist[end] - dist[start - 1]
+            if (spanLen <= maxLen && dist[start] >= activeStart && dist[end] <= activeEnd) {
+                val base = min(left, right) + 2
+                val top = max(peak, base + 2)
+                for (k in start..end) {
+                    val t = if (end > start) (dist[k] - dist[start]) / (dist[end] - dist[start]) else 0.5
+                    modes[k] = RoadMode.TUNNEL
+                    y[k] = (base + (top - base) * (0.25 + 0.5 * sin(Math.PI * t))).roundToInt().coerceAtMost(ground[k] - 4)
+                }
+            }
+            i = end + 1
+        }
+    }
+
+    private fun levelArtificial(
+        xz: IntArray, ground: IntArray, floor: IntArray, water: BooleanArray,
+        modes: IntArray, y: IntArray, activeStart: Double, activeEnd: Double, sampler: TerrainSampler
+    ) {
+        val config = RoadConfigStore.config
+        val radius = max(1, config.roadWidth / 2)
+        for (i in 1 until ground.size - 1) {
+            if (modes[i] != RoadMode.SURFACE) continue
+            val x = xz[i * 2]
+            val z = xz[i * 2 + 1]
+            var envelope = ground[i]
+            for (r in 1..radius) {
+                envelope = max(envelope, sampler.sampleExactHeight(x + r, z))
+                envelope = max(envelope, sampler.sampleExactHeight(x - r, z))
+                envelope = max(envelope, sampler.sampleExactHeight(x, z + r))
+                envelope = max(envelope, sampler.sampleExactHeight(x, z - r))
+            }
+            y[i] = max(ground[i], min(ground[i] + 2, envelope))
+        }
+    }
+
+    private fun smoothSurface(
+        modes: IntArray, y: IntArray, ground: IntArray, water: BooleanArray,
+        maxStep: Int, sea: Int
+    ) {
+        for (i in 1 until y.size) {
+            if (modes[i] != RoadMode.SURFACE || modes[i - 1] != RoadMode.SURFACE) continue
+            y[i] = y[i].coerceIn(y[i - 1] - maxStep, y[i - 1] + maxStep)
+        }
+        for (i in y.size - 2 downTo 0) {
+            if (modes[i] != RoadMode.SURFACE || modes[i + 1] != RoadMode.SURFACE) continue
+            y[i] = y[i].coerceIn(y[i + 1] - maxStep, y[i + 1] + maxStep)
+        }
+        for (i in y.indices) {
+            if (modes[i] == RoadMode.SURFACE && !water[i]) y[i] = max(y[i], ground[i])
+            if (modes[i] == RoadMode.WATER) y[i] = max(y[i], sea)
+        }
+    }
+
+    private fun smoothStructureSpans(modes: IntArray, y: IntArray) {
+        var i = 0
+        while (i < modes.size) {
+            if (modes[i] != RoadMode.BRIDGE) { i++; continue }
+            val start = i
+            while (i < modes.size && modes[i] == RoadMode.BRIDGE) i++
+            val end = i - 1
+            if (end - start >= 2) {
+                val half = (end - start) / 2
+                for (off in 1..half) {
+                    val v = max(y[start + off], y[end - off])
+                    y[start + off] = v
+                    y[end - off] = v
+                }
+                for (off in 1..half) {
+                    val prev = y[start + off - 1]
+                    val cur = y[start + off]
+                    val clamped = if (cur > prev + 1) prev + 1 else max(cur, prev)
+                    y[start + off] = clamped
+                    y[end - off] = clamped
+                }
+            }
+        }
+    }
+}
+
+object PlanValidator {
+    fun validate(
+        plan: PathPlan,
+        style: RoadStyle,
+        startX: Int, startZ: Int, endX: Int, endZ: Int,
+        startExclusion: Int, endExclusion: Int,
+        blockedChunks: ((Int, Int) -> Boolean)?,
+        buildingBoxes: IntArray?
+    ): String? {
+        val count = plan.waypoints.size / 2
+        if (count < 2) return "Path has fewer than two waypoints"
+        if (plan.elevations.size != count) return "Elevation profile length mismatch"
+        if (plan.modes.size != count) return "Mode profile length mismatch"
+        val config = RoadConfigStore.config
+        val maxStep = max(2, config.maxHeightStep * 2)
+        for (i in 1 until count) {
+            if (plan.modes[i] == RoadMode.SURFACE && plan.modes[i - 1] == RoadMode.SURFACE) {
+                if (abs(plan.elevations[i] - plan.elevations[i - 1]) > maxStep) return "Surface slope exceeds limit"
+            }
+        }
+        if (blockedChunks != null) {
+            for (i in 0 until count) {
+                if (blockedChunks(plan.waypoints[i * 2] shr 4, plan.waypoints[i * 2 + 1] shr 4)) return "Path crosses a loaded chunk"
+            }
+        }
+        if (buildingBoxes != null) {
+            for (i in 0 until count) {
+                val x = plan.waypoints[i * 2]
+                val z = plan.waypoints[i * 2 + 1]
+                if ((x - startX) * (x - startX) + (z - startZ) * (z - startZ) < 64) continue
+                if ((x - endX) * (x - endX) + (z - endZ) * (z - endZ) < 64) continue
+                if (RoadPathfinder.hitsBuildingBox(x, z, config.buildingAvoidanceMargin, buildingBoxes, startX, startZ, endX, endZ)) {
+                    return "Path crosses a building"
+                }
+            }
+        }
+        return null
+    }
+}
