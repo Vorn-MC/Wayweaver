@@ -44,7 +44,7 @@ Read the [documentation](https://vorn-mc.github.io/wikis/wayweaver/) for install
 ./gradlew build
 ```
 
-The mod jar is written to `build/libs/wayweaver-2.0.0.jar`. Unit tests run with:
+The mod jar is written to `build/libs/wayweaver-2.1.0-beta.1.jar`. Unit tests run with:
 
 ```bash
 ./gradlew test

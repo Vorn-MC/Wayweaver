@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0-beta.1
 
 - Add terrain-first routing with cached relief, slope, ravine and peak metrics.
 - Add a direction-aware strict A* pass that avoids water, cliffs, ravines and peaks, with a configurable maximum road grade.
