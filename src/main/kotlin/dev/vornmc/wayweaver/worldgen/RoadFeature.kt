@@ -195,7 +195,8 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             top = if (Math.floorMod(random.toInt(), 3) == 0) materials.accent else materials.filler
         }
         val localSurfaceY = findGroundSurfaceY(level, cursor, x, z)
-        val topY = if (config.enableRoadTerraces) y - 1 else RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
+        val desiredTop = if (config.enableRoadTerraces) y - 1 else RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
+        val topY = max(desiredTop, localSurfaceY - config.maxOpenCutDepth)
         if (topY < level.minY + 2) return
         cursor.set(x, topY, z)
         val existing = level.getBlockState(cursor)
@@ -206,6 +207,16 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             fillColumnDown(level, cursor, x, z, localSurfaceY - 1, topY - 1, materials.filler)
         }
         clearHeadroom(level, cursor, x, topY + 1, z, config.roadHeadroomHeight)
+        if (config.enableRetainingWalls && outer && localSurfaceY > topY) {
+            val wallTop = min(localSurfaceY, topY + config.retainingWallHeight)
+            for (wy in topY + 1..wallTop) {
+                cursor.set(x, wy, z)
+                val wallSpace = level.getBlockState(cursor)
+                if (wallSpace.isAir || wallSpace.canBeReplaced()) {
+                    level.setBlock(cursor, materials.wall, 2)
+                }
+            }
+        }
     }
 
     private fun placeBridgeColumn(
@@ -349,7 +360,11 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         }
 
         if (sub.isBridge && sub.hasValidY) {
-            val pierSpacing = max(2, config.bridgePierSpacing)
+            val pierSpacing = if (sub.spanLength >= config.minViaductLength) {
+                max(2, config.viaductPierSpacing)
+            } else {
+                max(2, config.bridgePierSpacing)
+            }
             val spanStart = sub.spanStartDist
             val spanEnd = sub.spanStartDist + sub.spanLength
             forEachMilestone(sub, pierSpacing, max(spanStart, activeStart), min(spanEnd, activeEnd)) { d ->

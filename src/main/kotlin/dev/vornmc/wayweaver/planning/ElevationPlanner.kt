@@ -59,6 +59,9 @@ object ElevationPlanner {
 
         if (allowStructures && config.enableBridges && activeEnd > activeStart + config.minBridgeLength) {
             markWaterBridges(xzWaypoints, ground, floor, water, dist, sea, modes, y, activeStart, activeEnd)
+            if (config.enableViaducts) {
+                markViaducts(xzWaypoints, ground, dist, modes, y, activeStart, activeEnd)
+            }
             markRavineBridges(xzWaypoints, ground, dist, modes, y, activeStart, activeEnd)
         }
         if (allowStructures && config.enableMountainTunnels && activeEnd > activeStart + 16) {
@@ -120,6 +123,48 @@ object ElevationPlanner {
                 val t = if (end > start) (dist[k] - dist[start]) / spanLen else 0.5
                 modes[k] = RoadMode.BRIDGE
                 y[k] = (base + sin(Math.PI * t) * arch).roundToInt()
+            }
+        }
+    }
+
+    private fun markViaducts(
+        xz: IntArray, ground: IntArray, dist: DoubleArray,
+        modes: IntArray, y: IntArray, activeStart: Double, activeEnd: Double
+    ) {
+        val config = RoadConfigStore.config
+        val minLen = config.minViaductLength.toDouble()
+        val maxLen = config.maxViaductLength.toDouble()
+        var i = 1
+        while (i < ground.size - 1) {
+            if (modes[i] != RoadMode.SURFACE) { i++; continue }
+            var bestEnd = -1
+            var bestDrop = 0
+            var end = i + 1
+            while (end < ground.size - 1 && dist[end] - dist[i] <= maxLen) {
+                val span = dist[end] - dist[i]
+                if (span >= minLen && abs(ground[i] - ground[end]) <= config.maxViaductRimDelta) {
+                    var valley = Int.MAX_VALUE
+                    for (k in i + 1 until end) valley = min(valley, ground[k])
+                    val drop = min(ground[i], ground[end]) - valley
+                    if (drop >= config.minViaductDrop && drop > bestDrop) {
+                        bestDrop = drop
+                        bestEnd = end
+                    }
+                }
+                end++
+            }
+            if (bestEnd >= 0 && dist[i] >= activeStart && dist[bestEnd] <= activeEnd) {
+                val base = max(ground[i], ground[bestEnd])
+                val span = dist[bestEnd] - dist[i]
+                val arch = min(config.viaductArchHeight.toDouble(), span / 12.0)
+                for (k in i..bestEnd) {
+                    val t = if (bestEnd > i) (dist[k] - dist[i]) / span else 0.5
+                    modes[k] = RoadMode.BRIDGE
+                    y[k] = (base + sin(Math.PI * t) * arch).roundToInt()
+                }
+                i = bestEnd + 1
+            } else {
+                i++
             }
         }
     }
@@ -324,16 +369,20 @@ object PlanValidator {
                 return "Strict route contains a water, bridge or tunnel crossing"
             }
             val grade = config.maxRoadGradePercent.coerceIn(1, 100) / 100.0
+            val pathDistance = DoubleArray(count)
+            for (i in 1 until count) {
+                pathDistance[i] = pathDistance[i - 1] + hypot(
+                    (plan.waypoints[i * 2] - plan.waypoints[(i - 1) * 2]).toDouble(),
+                    (plan.waypoints[i * 2 + 1] - plan.waypoints[(i - 1) * 2 + 1]).toDouble()
+                )
+            }
             var i = 0
             while (i < count) {
                 if (plan.modes[i] != RoadMode.SURFACE) { i++; continue }
                 var j = i + 1
                 while (j < count) {
                     if (plan.modes[j] == RoadMode.SURFACE) {
-                        val dist = hypot(
-                            (plan.waypoints[j * 2] - plan.waypoints[i * 2]).toDouble(),
-                            (plan.waypoints[j * 2 + 1] - plan.waypoints[i * 2 + 1]).toDouble()
-                        )
+                        val dist = pathDistance[j] - pathDistance[i]
                         if (dist >= GRADE_WINDOW && abs(plan.elevations[j] - plan.elevations[i]) / dist > grade * 1.10) {
                             return "Sustained grade exceeds limit"
                         }

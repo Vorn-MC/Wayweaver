@@ -6,9 +6,13 @@ import dev.vornmc.wayweaver.math.Geometry
 import dev.vornmc.wayweaver.terrain.TerrainSampler
 import java.util.PriorityQueue
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class PathPlan(
     val waypoints: IntArray,
@@ -130,15 +134,77 @@ object RoadPathfinder {
 
         var strictFailure = attempt.failureReason
         val strictPath = attempt.path
+        var strictOutcome: PathOutcome? = null
         if (strictPath != null && strictPath.size >= 2) {
-            val strictOutcome = finishPlan(
+            strictOutcome = finishPlan(
                 attempt, style, sampler, startX, startZ, endX, endZ,
                 startExclusion, endExclusion, roadAvoidance, goalJunctions, blockedChunks, buildingBoxes,
                 strict = true, maxGrade = maxGrade
             )
-            if (strictOutcome.plan != null) return strictOutcome
-            strictFailure = strictOutcome.failureReason
+            if (strictOutcome.plan == null) strictFailure = strictOutcome.failureReason
         }
+
+        if (config.enableSwitchbacks) {
+            val switchbackGrade = config.switchbackGradePercent.coerceIn(1, 100) / 100.0
+            val switchbackStep = max(step, config.switchbackStepSize.coerceIn(2, 16))
+            val strictPlan = strictOutcome?.plan
+            val shouldTry = strictPlan == null || (
+                abs(strictPlan.elevations.last() - strictPlan.elevations.first()) >= config.minSwitchbackClimb &&
+                    routeGrade(strictPlan) > switchbackGrade * 1.05
+                )
+            if (shouldTry && (switchbackGrade < maxGrade || switchbackStep > step)) {
+                var switchbackAttempt = runStrictAStar(
+                    sampler, switchbackStep, startX, startZ, endX, endZ, switchbackGrade,
+                    budget, 1.3, roadAvoidance, goalJunctions, blockedChunks, buildingBoxes
+                )
+                if (switchbackAttempt.path == null && !Thread.currentThread().isInterrupted) {
+                    switchbackAttempt = runStrictAStar(
+                        sampler, switchbackStep, startX, startZ, endX, endZ, switchbackGrade,
+                        (budget * 3L / 2L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), 2.5,
+                        roadAvoidance, goalJunctions, blockedChunks, buildingBoxes
+                    )
+                }
+                if (switchbackAttempt.path != null && switchbackAttempt.path.size >= 2) {
+                    val switchbackOutcome = finishPlan(
+                        switchbackAttempt, style, sampler, startX, startZ, endX, endZ,
+                        startExclusion, endExclusion, roadAvoidance, goalJunctions, blockedChunks, buildingBoxes,
+                        strict = true, maxGrade = switchbackGrade, step = switchbackStep
+                    )
+                    val switchbackPlan = switchbackOutcome.plan
+                    if (switchbackPlan != null) {
+                        val strictLength = strictPlan?.let { planLength(it) } ?: 0.0
+                        val switchbackLength = planLength(switchbackPlan)
+                        if (strictPlan == null || switchbackLength <= strictLength * 3.0) {
+                            return switchbackOutcome
+                        }
+                    }
+                }
+                val synthetic = buildSwitchbackPath(
+                    sampler, startX, startZ, endX, endZ, switchbackGrade,
+                    config.maxSwitchbackAmplitude
+                )
+                if (synthetic != null) {
+                    val syntheticPoints = (0 until synthetic.size / 2).map { i ->
+                        intArrayOf(synthetic[i * 2], synthetic[i * 2 + 1])
+                    }
+                    val syntheticOutcome = finishPlan(
+                        AStarAttempt(syntheticPoints, null, null), style, sampler,
+                        startX, startZ, endX, endZ, startExclusion, endExclusion,
+                        roadAvoidance, goalJunctions, blockedChunks, buildingBoxes,
+                        strict = true, maxGrade = switchbackGrade, step = switchbackStep
+                    )
+                    val syntheticPlan = syntheticOutcome.plan
+                    if (syntheticPlan != null) {
+                        val strictLength = strictPlan?.let { planLength(it) } ?: 0.0
+                        if (strictPlan == null || planLength(syntheticPlan) <= strictLength * 3.0) {
+                            return syntheticOutcome
+                        }
+                    }
+                }
+            }
+        }
+
+        if (strictOutcome?.plan != null) return strictOutcome
 
         if (!config.enableBridges && !config.enableMountainTunnels) {
             return PathOutcome(
@@ -178,6 +244,79 @@ object RoadPathfinder {
         )
     }
 
+    private fun buildSwitchbackPath(
+        sampler: TerrainSampler,
+        startX: Int, startZ: Int, endX: Int, endZ: Int,
+        targetGrade: Double, maxAmplitude: Int
+    ): IntArray? {
+        val config = RoadConfigStore.config
+        val dx = (endX - startX).toDouble()
+        val dz = (endZ - startZ).toDouble()
+        val direct = hypot(dx, dz)
+        if (direct < 24.0) return null
+        val startY = sampler.sampleSurfaceHeight(startX, startZ)
+        val endY = sampler.sampleSurfaceHeight(endX, endZ)
+        val gain = abs(endY - startY)
+        if (gain < config.minSwitchbackClimb) return null
+        val required = gain / targetGrade
+        if (required <= direct * 1.08) return null
+        val factor = required / direct
+        val waveArg = direct * sqrt(max(0.0, factor * factor - 1.0)) / (2.0 * Math.PI * maxAmplitude)
+        val waves = ceil(waveArg).toInt().coerceIn(1, 6)
+        val amplitude = direct * sqrt(max(0.0, factor * factor - 1.0)) / (2.0 * Math.PI * waves)
+        if (amplitude < 2.0) return null
+        val samples = max(24, ceil(direct * 1.25).toInt())
+        val out = ArrayList<Int>(samples * 2)
+        var previousX = Int.MIN_VALUE
+        var previousZ = Int.MIN_VALUE
+        var previousY = Int.MIN_VALUE
+        for (i in 0..samples) {
+            val t = i.toDouble() / samples
+            val offset = amplitude * sin(2.0 * Math.PI * waves * t)
+            val x = (startX + dx * t - dz / direct * offset).roundToInt()
+            val z = (startZ + dz * t + dx / direct * offset).roundToInt()
+            if (x == previousX && z == previousZ) continue
+            if (sampler.sampleExactFloorHeight(x, z) < sampler.seaLevel()) return null
+            val y = sampler.sampleSurfaceHeight(x, z)
+            if (previousY != Int.MIN_VALUE && abs(y - previousY) > max(4, config.maxHeightStep * 2)) return null
+            out.add(x)
+            out.add(z)
+            previousX = x
+            previousZ = z
+            previousY = y
+        }
+        if (out.size < 6) return null
+        out[0] = startX
+        out[1] = startZ
+        out[out.size - 2] = endX
+        out[out.size - 1] = endZ
+        return out.toIntArray()
+    }
+
+    private fun routeGrade(plan: PathPlan): Double {
+        if (plan.waypoints.size < 4) return 0.0
+        var length = 0.0
+        for (i in 1 until plan.waypoints.size / 2) {
+            length += hypot(
+                (plan.waypoints[i * 2] - plan.waypoints[(i - 1) * 2]).toDouble(),
+                (plan.waypoints[i * 2 + 1] - plan.waypoints[(i - 1) * 2 + 1]).toDouble()
+            )
+        }
+        if (length < 1.0) return 0.0
+        return abs(plan.elevations.last() - plan.elevations.first()) / length
+    }
+
+    private fun planLength(plan: PathPlan): Double {
+        var length = 0.0
+        for (i in 1 until plan.waypoints.size / 2) {
+            length += hypot(
+                (plan.waypoints[i * 2] - plan.waypoints[(i - 1) * 2]).toDouble(),
+                (plan.waypoints[i * 2 + 1] - plan.waypoints[(i - 1) * 2 + 1]).toDouble()
+            )
+        }
+        return length
+    }
+
     private fun checkBlockedEndpoints(
         startX: Int, startZ: Int, endX: Int, endZ: Int,
         startExclusion: Int, endExclusion: Int,
@@ -211,7 +350,8 @@ object RoadPathfinder {
         blockedChunks: ((Int, Int) -> Boolean)?,
         buildingBoxes: IntArray?,
         strict: Boolean,
-        maxGrade: Double?
+        maxGrade: Double?,
+        step: Int = effectiveStepSize()
     ): PathOutcome {
         val path = attempt.path ?: return PathOutcome(null, attempt.failureReason ?: "No path found")
         if (path.size < 2) return PathOutcome(null, "Empty path")
@@ -228,7 +368,7 @@ object RoadPathfinder {
         }
         if (strict && maxGrade != null) {
             xz = PathSmoother.smooth(
-                xz, sampler, effectiveStepSize(), maxGrade,
+                xz, sampler, step, maxGrade,
                 RoadConfigStore.config.curveSmoothingPasses,
                 blockedChunks, buildingBoxes, startX, startZ, finalEndX, finalEndZ
             )

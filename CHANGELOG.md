@@ -9,6 +9,9 @@
 - Reject sheer side slopes in strict routing and penalize milder ones, so hillside roads contour instead of carving staircase cuts.
 - Add one-block road elevation waypoints and terraced surface profiles: elevation changes now happen only after at least `minRoadTerraceLength` flat blocks (default 5).
 - Add `enableRoadTerraces` and `minRoadTerraceLength`; natural roads honor the terraced elevation and use cut/fill when terraces are enabled.
+- Add mountain switchbacks for steep climbs: a lower target grade and wider search step find a longer reversing traverse before the steep fallback; a serpentine fallback covers simple slopes.
+- Add `maxOpenCutDepth`, `enableRetainingWalls` and `retainingWallHeight`: small cuts stay open trenches with retaining walls, deep cuts are capped.
+- Add viaduct spans between high rims: `enableViaducts`, `minViaductDrop`, `minViaductLength`, `maxViaductLength`, `maxViaductRimDelta`, `viaductArchHeight` and `viaductPierSpacing`.
 
 ## 2.1.0-beta.1
 
