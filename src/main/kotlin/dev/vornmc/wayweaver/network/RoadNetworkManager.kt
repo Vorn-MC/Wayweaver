@@ -272,6 +272,9 @@ class RoadNetworkManager private constructor(val level: ServerLevel) {
         future.whenComplete { outcome, error ->
             level.server.execute {
                 try {
+                    if (future.isCancelled || error is java.util.concurrent.CancellationException) {
+                        return@execute
+                    }
                     if (error != null) {
                         Wayweaver.LOGGER.warn("[Wayweaver] Pathfinding failed for segment {}", segment.id, error)
                         network.failSegment(segment.id, "Pathfinding exception: ${error.message}")

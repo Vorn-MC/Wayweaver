@@ -1,5 +1,6 @@
 package dev.vornmc.wayweaver
 
+import com.google.gson.GsonBuilder
 import dev.vornmc.wayweaver.config.RoadConfig
 import dev.vornmc.wayweaver.config.RoadConfigStore
 import dev.vornmc.wayweaver.graph.RoadMode
@@ -87,6 +88,21 @@ class TerrainAdaptiveTest {
             sampler, RoadStyle.NATURAL, x0, z0, x1, z1,
             0, 0, null, null, null, IntArray(0)
         )
+
+    @Test
+    fun missingConfigFieldsUseTerrainAdaptiveDefaults() {
+        val cfg = GsonBuilder().create().fromJson("{}", RoadConfig::class.java).normalized()
+        assertTrue(cfg.enableTerrainAdaptiveRoads)
+        assertEquals(25, cfg.maxRoadGradePercent)
+        assertEquals(100, cfg.terrainReliefAvoidance)
+        assertTrue(cfg.enableSwitchbacks)
+        assertEquals(2, cfg.curveSmoothingPasses)
+        assertTrue(cfg.enableBranchRoads)
+        assertEquals(600, cfg.branchMaxDistance)
+        assertEquals(60, cfg.branchMinLength)
+        assertEquals(30, cfg.branchMinAngleDegrees)
+        assertEquals(1, cfg.maxBranchRoadsPerSettlement)
+    }
 
     @Test
     fun strictRouteDetoursAroundCliffThroughGap() {

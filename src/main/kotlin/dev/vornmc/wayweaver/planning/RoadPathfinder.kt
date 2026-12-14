@@ -9,7 +9,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
 data class PathPlan(
     val waypoints: IntArray,
@@ -130,7 +129,8 @@ object RoadPathfinder {
         }
 
         var strictFailure = attempt.failureReason
-        if (attempt.path != null && attempt.path!!.size >= 2) {
+        val strictPath = attempt.path
+        if (strictPath != null && strictPath.size >= 2) {
             val strictOutcome = finishPlan(
                 attempt, style, sampler, startX, startZ, endX, endZ,
                 startExclusion, endExclusion, roadAvoidance, goalJunctions, blockedChunks, buildingBoxes,
@@ -164,7 +164,8 @@ object RoadPathfinder {
                 roadAvoidance, goalJunctions, blockedChunks, buildingBoxes
             )
         }
-        if (fallback.path == null || fallback.path!!.size < 2) {
+        val fallbackPath = fallback.path
+        if (fallbackPath == null || fallbackPath.size < 2) {
             return PathOutcome(
                 null,
                 fallback.failureReason ?: "No route found after terrain-only attempt"
@@ -233,7 +234,6 @@ object RoadPathfinder {
             )
             xz = Geometry.resample(xz, max(2.0, effectiveStepSize().toDouble()))
         } else {
-            xz = Geometry.simplifyCollinear(xz, 0.7)
             xz = Geometry.resample(xz, max(2.0, effectiveStepSize().toDouble()))
         }
         if (snapped && xz.size >= 2) {

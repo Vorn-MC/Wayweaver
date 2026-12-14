@@ -357,6 +357,13 @@ class RoadNetwork {
         return seg
     }
 
+    fun removeIsolatedNode(nodeId: Long): Boolean {
+        if (segmentsForNode(nodeId).isNotEmpty()) return false
+        nodes.remove(nodeId)
+        adjacency.remove(nodeId)
+        return true
+    }
+
     fun removePlannedSegment(segmentId: Long): Boolean {
         val seg = segments[segmentId] ?: return false
         if (!seg.isPlanned) return false

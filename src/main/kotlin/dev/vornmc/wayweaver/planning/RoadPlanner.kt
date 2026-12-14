@@ -109,7 +109,10 @@ object RoadPlanner {
                     candidate.segment.id, candidate.waypointIndex, config.branchMinLength / 2.0
                 ) ?: return@repeat
                 val branch = createSegment(network, settlement, junction, worldSeed, baseWidth, false)
-                if (branch == null) return@repeat
+                if (branch == null) {
+                    network.removeIsolatedNode(junction.id)
+                    return@repeat
+                }
                 planned.add(branch)
             }
         }
@@ -130,13 +133,24 @@ object RoadPlanner {
         for (seg in network.allSegments()) {
             if (!seg.isReady || seg.id in protectedSegmentIds) continue
             if (seg.fromId == settlement.id || seg.toId == settlement.id) continue
-            if (seg.waypointCount < 3) continue
+            if (seg.waypointCount < 3 || !seg.hasElevationProfile()) continue
+            val minEndDistance = minLength / 2.0
             for (i in 1 until seg.waypointCount - 1) {
                 if (seg.waypointMode(i) != dev.vornmc.wayweaver.graph.RoadMode.SURFACE) continue
                 val jx = seg.waypointX(i)
                 val jz = seg.waypointZ(i)
                 val dist = Geometry.distance(settlement.blockX(), settlement.blockZ(), jx, jz)
                 if (dist < minLength || dist > maxDistance || dist >= bestDistance) continue
+                var distStart = 0.0
+                for (k in 0 until i) {
+                    distStart += Geometry.distance(seg.waypointX(k), seg.waypointZ(k), seg.waypointX(k + 1), seg.waypointZ(k + 1))
+                }
+                if (distStart < minEndDistance) continue
+                var distEnd = 0.0
+                for (k in i until seg.waypointCount - 1) {
+                    distEnd += Geometry.distance(seg.waypointX(k), seg.waypointZ(k), seg.waypointX(k + 1), seg.waypointZ(k + 1))
+                }
+                if (distEnd < minEndDistance) continue
                 val roadX = (seg.waypointX(i + 1) - seg.waypointX(i - 1)).toDouble()
                 val roadZ = (seg.waypointZ(i + 1) - seg.waypointZ(i - 1)).toDouble()
                 val branchX = (jx - settlement.blockX()).toDouble()
@@ -218,6 +232,7 @@ object RoadPlanner {
         val toPrune = ArrayList<Long>()
         for (seg in network.allSegments()) {
             if (!seg.isPlanned || seg.id in protectedSegmentIds) continue
+            if (network.getNode(seg.fromId)?.isJunction() == true || network.getNode(seg.toId)?.isJunction() == true) continue
             val pair = network.resolveEndpoints(seg) ?: continue
             val d2 = xzDistSq(pair.first, pair.second)
             if (d2 > maxDistSq || liesBehindAnotherSettlement(nodes, pair.first, pair.second) ||
