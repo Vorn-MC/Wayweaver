@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Wayweaver is a Fabric mod for Minecraft 26.1.2. It plans and builds roads between structures. The shared VornMC rules live in [Vorn-MC/.github/AGENTS.md](https://github.com/Vorn-MC/.github/blob/main/AGENTS.md); this file records what is specific to this repository.
+Wayweaver is a Fabric mod for Minecraft 26.1 through 26.4. It plans and builds roads between structures. The shared VornMC rules live in [Vorn-MC/.github/AGENTS.md](https://github.com/Vorn-MC/.github/blob/main/AGENTS.md); this file records what is specific to this repository.
 
 ## Shared rules
 
@@ -18,7 +18,7 @@ JDK 25 is required.
 ./gradlew test
 ```
 
-The jar is written to `build/libs/wayweaver-<version>.jar`. CI runs the reusable Fabric build and the metadata lint from `Vorn-MC/.github` on every pull request and on `main`.
+The jar is written to `build/libs/wayweaver-<version>.jar`; pass `-Pmc_version` and `-Pfabric_api_version` to build another supported 26.x family. CI runs the reusable Fabric build and the metadata lint from `Vorn-MC/.github` on every pull request and on `main`.
 
 ## Layout
 
@@ -65,7 +65,7 @@ Keep these files in sync when the ID, entrypoint or namespace changes:
 
 - Keep the pure Kotlin layers (`math`, `planning`, `graph`) free of Minecraft imports so they stay testable.
 - Add or update a test in `CoreTest.kt` when you change pathfinding, planning, graph or configuration logic.
-- Keep the Minecraft adapter (`MinecraftTerrainSampler`, `StructureLocator`, `RoadFeature`) thin.
+- Keep the Minecraft adapter (`MinecraftTerrainSampler`, `StructureLocator`, `RoadFeatureLogic`) thin.
 - Do not rename the `roads$` mixin handler prefixes; they are unique injection names, not the mod ID.
 - Do not change the configuration format without a migration or a clear compatibility note.
 

@@ -1,11 +1,11 @@
 # Wayweaver
 
 [![Build](https://github.com/Vorn-MC/Wayweaver/actions/workflows/build.yml/badge.svg)](https://github.com/Vorn-MC/Wayweaver/actions/workflows/build.yml)
-[![Minecraft](https://img.shields.io/badge/Minecraft-26.1.2-62b47a)](https://minecraft.net/)
+[![Minecraft](https://img.shields.io/badge/Minecraft-26.1%E2%80%9326.4-62b47a)](https://minecraft.net/)
 [![Fabric](https://img.shields.io/badge/Loader-Fabric-dbb69c)](https://fabricmc.net/)
 [![License: CC0-1.0](https://img.shields.io/badge/license-CC0--1.0-lightgrey.svg)](LICENSE)
 
-Wayweaver is a Fabric mod for Minecraft **26.1.2** that connects villages and other structures with terrain-aware roads, bridges, tunnels, lampposts, signs and crossroads. It is a feature-parity reimplementation of [Countered's Settlement Roads](https://modrinth.com/mod/countereds-settlement-roads), rebuilt with a Kotlin core and Java mixins so the worldgen, graph and planning layers stay testable and easy to extend.
+Wayweaver is a Fabric mod for Minecraft **26.1 through 26.4** that connects villages and other structures with terrain-aware roads, bridges, tunnels, lampposts, signs and crossroads. It is a feature-parity reimplementation of [Countered's Settlement Roads](https://modrinth.com/mod/countereds-settlement-roads), rebuilt with a Kotlin core and Java mixins so the worldgen, graph and planning layers stay testable and easy to extend.
 
 ## Features
 
@@ -26,11 +26,14 @@ Wayweaver is a Fabric mod for Minecraft **26.1.2** that connects villages and ot
 
 ## Requirements
 
-- Minecraft 26.1.2
-- Fabric Loader 0.20.1+
-- Fabric API 0.155.5+26.1.2
-- Fabric Language Kotlin 1.14.4+
-- Java 25+
+| Minecraft | Fabric API | Jar |
+| --- | --- | --- |
+| 26.1.2 | 0.155.5+26.1.2 | `wayweaver-2.1.0-beta.1.jar` |
+| 26.2 | 0.161.2+26.2 | `wayweaver-mc26.2-2.1.0-beta.1.jar` |
+| 26.3 | 0.169.4+26.3 | `wayweaver-mc26.3-2.1.0-beta.1.jar` |
+| 26.4 | 0.169.4+26.4 | `wayweaver-mc26.4-2.1.0-beta.1.jar` |
+
+Fabric Loader 0.20.1+, Fabric Language Kotlin 1.14.4+ and Java 25+ are required on every version.
 
 ## Install
 
@@ -44,11 +47,15 @@ Read the [documentation](https://vorn-mc.github.io/wikis/wayweaver/) for install
 ./gradlew build
 ```
 
-The mod jar is written to `build/libs/wayweaver-2.1.0-beta.1.jar`. Unit tests run with:
+The default build targets Minecraft 26.1.2 and writes `build/libs/wayweaver-2.1.0-beta.1.jar`. Build another supported version with the matching Fabric API:
 
 ```bash
-./gradlew test
+./gradlew build -Pmc_version=26.4 -Pfabric_api_version=0.169.4+26.4
 ```
+
+Unit tests run the same way, for example `./gradlew test -Pmc_version=26.3 -Pfabric_api_version=0.169.4+26.3`.
+
+The version-specific feature registration, worldgen data and Java mixins live in `src/versions/legacy` (26.1/26.2) and `src/versions/modern` (26.3/26.4); the shared Kotlin core stays in `src/main`.
 
 ## Configuration
 
@@ -103,11 +110,13 @@ src/main/kotlin/dev/vornmc/wayweaver/
   worldgen/     feature rasterizer, biome palettes, decorations
   network/      per-level manager: scan, plan, async pathfind, save, commands support
 src/main/java/dev/vornmc/wayweaver/
-  fabric/       Fabric entrypoint, feature registration, lifecycle and commands wiring
-  mixin/        tree/snow protection and structure palette thread safety
+  fabric/       Fabric entrypoint, lifecycle and commands wiring
+  mixin/        structure palette thread safety and sign accessor
+src/versions/legacy/ 26.1/26.2 feature registration, configured-feature data and mixins
+src/versions/modern/ 26.3/26.4 feature registration, worldgen feature data and mixins
 ```
 
-The pure Kotlin layers (`math`, `planning`, `graph`) have no Minecraft dependency and are covered by JUnit tests. The Minecraft adapter (`MinecraftTerrainSampler`, `StructureLocator`, `RoadFeature`) is intentionally thin.
+The pure Kotlin layers (`math`, `planning`, `graph`) have no Minecraft dependency and are covered by JUnit tests. The Minecraft adapter (`MinecraftTerrainSampler`, `StructureLocator`, `RoadFeatureLogic`) is intentionally thin.
 
 ## Forge
 
@@ -115,7 +124,7 @@ The code is split so a Forge/NeoForge entrypoint can be added without touching t
 
 ## Mod ID and compatibility
 
-Wayweaver 2.0.0 uses the mod ID and data namespace `wayweaver`, the package `dev.vornmc.wayweaver`, and the Maven group `dev.vornmc`. Pre-release builds used the `roads` namespace, so worlds and datapacks created with those builds need a new world or a manual data migration. The configuration file is migrated automatically from `config/roads.json`.
+Wayweaver 2.0.0 uses the mod ID and data namespace `wayweaver`, the package `dev.vornmc.wayweaver`, and the Maven group `dev.vornmc`. The same jar family supports Minecraft 26.1 through 26.4 with one build per version family. Pre-release builds used the `roads` namespace, so worlds and datapacks created with those builds need a new world or a manual data migration. The configuration file is migrated automatically from `config/roads.json`.
 
 ## Credits
 

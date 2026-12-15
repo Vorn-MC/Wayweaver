@@ -1,21 +1,57 @@
 package dev.vornmc.wayweaver.command
 
 import com.mojang.brigadier.CommandDispatcher
-import com.mojang.brigadier.arguments.BoolArgumentType
-import com.mojang.brigadier.arguments.LongArgumentType
+import com.mojang.brigadier.arguments.ArgumentType
 import com.mojang.brigadier.context.CommandContext
 import dev.vornmc.wayweaver.config.RoadConfigStore
 import dev.vornmc.wayweaver.network.RoadNetworkManager
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.network.chat.Component
-import net.minecraft.server.permissions.Permissions
+import java.util.function.Predicate
 
 object RoadCommands {
+    private fun moderatorRequirement(): Predicate<CommandSourceStack> {
+        return try {
+            val permissionsClass = Class.forName("net.minecraft.server.permissions.Permissions")
+            val permissionClass = Class.forName("net.minecraft.server.permissions.Permission")
+            val checkClass = Class.forName("net.minecraft.server.permissions.PermissionCheck\$Require")
+            val providerClass = Class.forName("net.minecraft.server.permissions.PermissionProviderCheck")
+            val permission = permissionsClass.getField("COMMANDS_MODERATOR").get(null)
+            val check = checkClass.getConstructor(permissionClass).newInstance(permission)
+            @Suppress("UNCHECKED_CAST")
+            providerClass.getConstructor(Class.forName("net.minecraft.server.permissions.PermissionCheck"))
+                .newInstance(check) as Predicate<CommandSourceStack>
+        } catch (_: Throwable) {
+            Predicate { source ->
+                try {
+                    source.javaClass.methods.first { it.name == "hasPermission" && it.parameterCount == 1 }
+                        .invoke(source, 2) as Boolean
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+        }
+    }
+
+    private fun boolArgument(): ArgumentType<Boolean> = try {
+        Class.forName("net.minecraft.commands.arguments.BooleanArgument")
+            .getMethod("bool").invoke(null) as ArgumentType<Boolean>
+    } catch (_: Throwable) {
+        com.mojang.brigadier.arguments.BoolArgumentType.bool()
+    }
+
+    private fun longArgument(): ArgumentType<Long> = try {
+        Class.forName("net.minecraft.commands.arguments.LongArgument")
+            .getMethod("longArg", Long::class.javaPrimitiveType).invoke(null, 0L) as ArgumentType<Long>
+    } catch (_: Throwable) {
+        com.mojang.brigadier.arguments.LongArgumentType.longArg(0)
+    }
+
     fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
         dispatcher.register(
             Commands.literal("wayweaver")
-                .requires { it.permissions().hasPermission(Permissions.COMMANDS_MODERATOR) }
+                .requires(moderatorRequirement())
                 .then(Commands.literal("status").executes { ctx ->
                     val manager = manager(ctx) ?: return@executes 0
                     manager.statusLines().forEach { send(ctx, it) }
@@ -75,10 +111,10 @@ object RoadCommands {
                         send(ctx, "Rescanning settlements")
                         1
                     }
-                    .then(Commands.argument("clear", BoolArgumentType.bool())
+                    .then(Commands.argument("clear", boolArgument())
                         .executes { ctx ->
                             val manager = manager(ctx) ?: return@executes 0
-                            val clear = BoolArgumentType.getBool(ctx, "clear")
+                            val clear = ctx.getArgument("clear", Boolean::class.javaObjectType)
                             manager.rescan(clear)
                             send(ctx, if (clear) "Network cleared, rescanning" else "Rescanning settlements")
                             1
@@ -106,10 +142,10 @@ object RoadCommands {
                     1
                 })
                 .then(Commands.literal("debug")
-                    .then(Commands.argument("id", LongArgumentType.longArg(0))
+                    .then(Commands.argument("id", longArgument())
                         .executes { ctx ->
                             val manager = manager(ctx) ?: return@executes 0
-                            manager.debugSegment(LongArgumentType.getLong(ctx, "id")).forEach { send(ctx, it) }
+                            manager.debugSegment(ctx.getArgument("id", Long::class.javaObjectType)).forEach { send(ctx, it) }
                             1
                         })
                 )
