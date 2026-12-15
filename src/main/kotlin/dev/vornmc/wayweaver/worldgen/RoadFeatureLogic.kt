@@ -21,14 +21,12 @@ import net.minecraft.world.level.WorldGenLevel
 import net.minecraft.world.level.biome.Biome
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SaplingBlock
 import net.minecraft.world.level.block.SlabBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.SlabType
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.level.levelgen.Heightmap
-import net.minecraft.world.level.levelgen.feature.Feature
-import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext
-import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration
 import net.minecraft.world.level.levelgen.structure.BoundingBox
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece
 import kotlin.math.abs
@@ -39,16 +37,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.CODEC) {
-    override fun place(context: FeaturePlaceContext<NoneFeatureConfiguration>): Boolean {
-        val level = context.level()
+class RoadFeatureLogic {
+    fun place(level: WorldGenLevel, origin: BlockPos): Boolean {
         val serverLevel = try {
             level.level
         } catch (_: Throwable) {
             null
         } ?: return false
         val manager = RoadNetworkManager.get(serverLevel) ?: return false
-        val chunkPos = ChunkPos.containing(context.origin())
+        val chunkPos = ChunkPos.containing(origin)
         manager.network.markChunkGenerated(chunkPos.x, chunkPos.z)
         val index = manager.network.chunkIndex
         val subs = index.subSegments(chunkPos.x, chunkPos.z)
@@ -85,7 +82,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
             placed = true
         }
 
-        val chunkBiome = level.getBiome(context.origin())
+        val chunkBiome = level.getBiome(origin)
         for (sub in subs) {
             val segment = manager.network.getSegment(sub.segmentId) ?: continue
             if (placeDecorationsForSub(level, chunkPos, sub, segment, chunkBiome, structureBoxes)) placed = true
@@ -576,6 +573,19 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
         }
     }
 
+    private fun isStartValid(start: net.minecraft.world.level.levelgen.structure.StructureStart): Boolean {
+        val method = start.javaClass.methods.firstOrNull {
+            it.name == "isValid" && it.parameterCount == 0
+        } ?: start.javaClass.methods.firstOrNull {
+            it.name == "canBeReferenced" && it.parameterCount == 0
+        }
+        return try {
+            method?.invoke(start) as? Boolean ?: true
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     private fun isProtectedBlock(state: BlockState): Boolean =
         state.`is`(Blocks.BEDROCK) || state.`is`(BlockTags.LOGS) || state.`is`(BlockTags.PLANKS) ||
             state.`is`(BlockTags.WOODEN_FENCES) || state.`is`(BlockTags.FENCES) || state.`is`(BlockTags.WALLS) ||
@@ -586,7 +596,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
 
     private fun isNonGroundSurfaceBlock(state: BlockState): Boolean =
         state.isAir || state.canBeReplaced() || state.`is`(BlockTags.LEAVES) || state.`is`(BlockTags.LOGS) ||
-            state.`is`(BlockTags.FLOWERS) || state.`is`(BlockTags.SAPLINGS) || state.`is`(BlockTags.CROPS) ||
+            state.`is`(BlockTags.FLOWERS) || state.block is SaplingBlock || state.`is`(BlockTags.CROPS) ||
             state.`is`(BlockTags.WOOL_CARPETS) || state.`is`(Blocks.SNOW) || state.`is`(Blocks.POWDER_SNOW) ||
             state.`is`(BlockTags.FENCES) || state.`is`(BlockTags.FENCE_GATES) || state.`is`(BlockTags.WALLS) ||
             state.`is`(BlockTags.ALL_SIGNS) || state.`is`(BlockTags.BANNERS) || state.`is`(BlockTags.BUTTONS) ||
@@ -682,7 +692,7 @@ class RoadFeature : Feature<NoneFeatureConfiguration>(NoneFeatureConfiguration.C
                     null
                 } ?: continue
                 val start = startChunk.getStartForStructure(structure) ?: continue
-                if (!start.isValid) continue
+                if (!isStartValid(start)) continue
                 for (piece in start.pieces) {
                     if (piece is PoolElementStructurePiece && isStreetOrTerminator(piece)) continue
                     val box = piece.boundingBox

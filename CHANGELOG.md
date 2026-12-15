@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support Minecraft 26.1.2, 26.2, 26.3 and 26.4 from one codebase.
+- Split feature registration, worldgen data and Java mixins into legacy (26.1/26.2) and modern (26.3/26.4) source sets; the shared Kotlin core remains unchanged.
+- Build a versioned jar per family (`-mc26.2`, `-mc26.3`, `-mc26.4`) while keeping the default 26.1.2 jar name.
+- Adapt command permissions, argument types and feature registration to the 26.3/26.4 API changes.
 - Fix road surfaces sitting one block above the terrain; natural roads now follow the local ground, while artificial roads keep their planned elevation with foundations filled to the ground.
 - Fix bridge decks, water planks and tunnel floors using the same off-by-one surface height.
 - Clear headroom from the actual road surface instead of one block above it.

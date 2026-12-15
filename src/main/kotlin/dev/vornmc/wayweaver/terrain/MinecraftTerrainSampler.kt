@@ -1,12 +1,13 @@
 package dev.vornmc.wayweaver.terrain
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Holder
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.tags.BiomeTags
 import net.minecraft.world.level.biome.Biome
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.biome.Biomes
-import net.minecraft.world.level.levelgen.Heightmap
 
 /**
  * Terrain sampler backed by the live chunk generator. A 4x4 floor cache keeps
@@ -14,7 +15,6 @@ import net.minecraft.world.level.levelgen.Heightmap
  */
 class MinecraftTerrainSampler(private val level: ServerLevel) : TerrainSampler {
     private val generator = level.chunkSource.generator
-    private val biomeSource = generator.biomeSource
     private val randomState = level.chunkSource.randomState()
     private val seaLevel = generator.seaLevel
     private val minY = generator.minY
@@ -40,7 +40,7 @@ class MinecraftTerrainSampler(private val level: ServerLevel) : TerrainSampler {
         }
         val sx = (qx shl 2) + 2
         val sz = (qz shl 2) + 2
-        val y = generator.getBaseHeight(sx, sz, Heightmap.Types.OCEAN_FLOOR_WG, level, randomState)
+        val y = columnFloor(sx, sz)
         synchronized(floorLocks[stripe]) {
             val map = floorStripes[stripe]
             if (map.size >= 8192) map.clear()
@@ -51,17 +51,32 @@ class MinecraftTerrainSampler(private val level: ServerLevel) : TerrainSampler {
 
     override fun sampleSurfaceHeight(x: Int, z: Int): Int = maxOf(sampleFloorHeight(x, z), seaLevel)
 
-    override fun sampleExactFloorHeight(x: Int, z: Int): Int =
-        generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, level, randomState)
+    override fun sampleExactFloorHeight(x: Int, z: Int): Int = columnFloor(x, z)
+
+    private fun columnFloor(x: Int, z: Int): Int {
+        val column: Any = generator.getBaseColumn(x, z, level, randomState)
+        val fast = column.javaClass.methods.firstOrNull {
+            it.name == "findTopSolidBlockY" && it.parameterCount == 0
+        }?.invoke(column) as? Int
+        if (fast != null) return fast
+        val getBlock = column.javaClass.methods.firstOrNull {
+            it.name == "getBlock" && it.parameterCount == 1
+        } ?: return seaLevel
+        for (y in maxY downTo minY) {
+            val state = try {
+                getBlock.invoke(column, y) as? BlockState
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            if (!state.isAir && state.fluidState.isEmpty) return y
+        }
+        return minY
+    }
 
     override fun sampleExactHeight(x: Int, z: Int): Int = maxOf(sampleExactFloorHeight(x, z), seaLevel)
 
-    fun biomeHolder(x: Int, y: Int, z: Int): Holder<Biome> {
-        val qx = x shr 2
-        val qy = y shr 2
-        val qz = z shr 2
-        return biomeSource.getNoiseBiome(qx, qy, qz, randomState.sampler())
-    }
+    fun biomeHolder(x: Int, y: Int, z: Int): Holder<Biome> =
+        level.getBiome(BlockPos(x, y.coerceIn(level.minY + 1, level.maxY - 1), z))
 
     override fun sampleBiomeKind(x: Int, y: Int, z: Int): BiomeKind = classify(biomeHolder(x, y, z))
 

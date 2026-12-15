@@ -7,8 +7,31 @@ plugins {
 version = property("mod_version") as String
 group = property("maven_group") as String
 
+val mcVersion = providers.gradleProperty("mc_version").getOrElse(libs.versions.minecraft.get())
+val fabricApiVersion = providers.gradleProperty("fabric_api_version").getOrElse(libs.versions.fabricApi.get())
+val mcFamily = when {
+    mcVersion.startsWith("26.1") || mcVersion.startsWith("26.2") -> "legacy"
+    else -> "modern"
+}
+val minecraftRange = when {
+    mcVersion.startsWith("26.1") -> ">=26.1 <26.2"
+    mcVersion.startsWith("26.2") -> ">=26.2 <26.3"
+    mcVersion.startsWith("26.3") -> ">=26.3 <26.4"
+    else -> ">=26.4 <26.5"
+}
+val familyLabel = mcVersion.split('.').take(2).joinToString(".")
+val artifactSuffix = if (mcVersion == libs.versions.minecraft.get()) "" else "-mc$familyLabel"
+
 base {
-    archivesName.set(property("archives_base_name") as String)
+    archivesName.set(property("archives_base_name") as String + artifactSuffix)
+}
+
+sourceSets {
+    main {
+        kotlin.srcDir("src/versions/$mcFamily/kotlin")
+        java.srcDir("src/versions/$mcFamily/java")
+        resources.srcDir("src/versions/$mcFamily/resources")
+    }
 }
 
 repositories {
@@ -16,9 +39,9 @@ repositories {
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:${libs.versions.minecraft.get()}")
+    minecraft("com.mojang:minecraft:$mcVersion")
     implementation(libs.fabric.loader)
-    implementation(libs.fabric.api)
+    implementation("net.fabricmc.fabric-api:fabric-api:$fabricApiVersion")
     implementation(libs.fabric.language.kotlin)
 
     testImplementation(platform(libs.junit.bom))
@@ -28,8 +51,9 @@ dependencies {
 
 tasks.processResources {
     inputs.property("version", project.version)
+    inputs.property("minecraftRange", minecraftRange)
     filesMatching("fabric.mod.json") {
-        expand(mapOf("version" to project.version))
+        expand(mapOf("version" to project.version, "minecraft_range" to minecraftRange))
     }
 }
 

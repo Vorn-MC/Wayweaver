@@ -8,7 +8,7 @@ import dev.vornmc.wayweaver.Wayweaver;
 import dev.vornmc.wayweaver.command.RoadCommands;
 import dev.vornmc.wayweaver.config.RoadConfigStore;
 import dev.vornmc.wayweaver.network.RoadNetworkManager;
-import dev.vornmc.wayweaver.worldgen.RoadFeature;
+import dev.vornmc.wayweaver.worldgen.FeatureRegistration;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.biome.v1.BiomeModifications;
 import net.fabricmc.fabric.api.biome.v1.BiomeSelectors;
@@ -17,8 +17,6 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -52,7 +50,7 @@ public final class WayweaverFabric implements ModInitializer {
     public void onInitialize() {
         RoadConfigStore.INSTANCE.load(configPath());
 
-        Registry.register(BuiltInRegistries.FEATURE, ROAD_FEATURE_ID, new RoadFeature());
+        FeatureRegistration.register();
         BiomeModifications.addFeature(
                 BiomeSelectors.foundInOverworld(),
                 GenerationStep.Decoration.FLUID_SPRINGS,
