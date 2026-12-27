@@ -16,6 +16,7 @@
 - Add mountain switchbacks for steep climbs: a lower target grade and wider search step find a longer reversing traverse before the steep fallback; a serpentine fallback covers simple slopes.
 - Add `maxOpenCutDepth`, `enableRetainingWalls` and `retainingWallHeight`: small cuts stay open trenches with retaining walls, deep cuts are capped.
 - Add viaduct spans between high rims: `enableViaducts`, `minViaductDrop`, `minViaductLength`, `maxViaductLength`, `maxViaductRimDelta`, `viaductArchHeight` and `viaductPierSpacing`.
+- Fix the initial settlement scan reporting 0 settlements: the structure locator now selects the structure template manager by return type instead of by method name, so structure generation no longer fails with an argument type mismatch.
 
 ## 2.1.0-beta.1
 

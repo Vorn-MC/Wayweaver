@@ -31,8 +31,10 @@ class StructureLocator(
     private val generator = level.chunkSource.generator
     private val randomState = level.chunkSource.randomState()
     private val templateManager: Any = level.javaClass.methods
-        .firstOrNull { it.name == "structureManager" && it.parameterCount == 0 }
-        ?.invoke(level) ?: error("No structure manager accessor")
+        .firstOrNull {
+            it.parameterCount == 0 && it.returnType.name.endsWith("StructureTemplateManager")
+        }
+        ?.invoke(level) ?: error("No structure template manager accessor")
 
     fun scanRegions(
         entries: List<StructureSelector.Entry>,
