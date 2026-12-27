@@ -89,6 +89,10 @@ object ElevationPlanner {
             terraceSurface(modes, y, minRun)
         }
 
+        if (allowStructures && config.enableBridges) {
+            markCauseways(xzWaypoints, sampler, ground, dist, modes, y, activeStart, activeEnd)
+        }
+
         if (pinnedEndY != Int.MIN_VALUE && count > 0 && modes[count - 1] == RoadMode.SURFACE) {
             y[count - 1] = pinnedEndY
         }
@@ -313,6 +317,42 @@ object ElevationPlanner {
         }
     }
 
+    private fun markCauseways(
+        xz: IntArray, sampler: TerrainSampler, ground: IntArray, dist: DoubleArray,
+        modes: IntArray, y: IntArray, activeStart: Double, activeEnd: Double
+    ) {
+        val config = RoadConfigStore.config
+        if (!config.enableViaducts) return
+        val maxFill = config.maxRoadFillDepth
+        val half = max(1, config.roadWidth / 2)
+        val deep = BooleanArray(ground.size)
+        for (i in ground.indices) {
+            if (modes[i] != RoadMode.SURFACE) continue
+            val x = xz[i * 2]
+            val z = xz[i * 2 + 1]
+            var low = ground[i]
+            low = min(low, sampler.sampleSurfaceHeight(x + half, z))
+            low = min(low, sampler.sampleSurfaceHeight(x - half, z))
+            low = min(low, sampler.sampleSurfaceHeight(x, z + half))
+            low = min(low, sampler.sampleSurfaceHeight(x, z - half))
+            deep[i] = y[i] - low > maxFill
+        }
+        var i = 0
+        while (i < ground.size) {
+            if (!deep[i]) { i++; continue }
+            val start = i
+            while (i + 1 < ground.size && deep[i + 1]) i++
+            val end = i
+            val spanLen = dist[end] - dist[start]
+            if (spanLen >= config.minBridgeLength &&
+                dist[start] >= activeStart && dist[end] <= activeEnd
+            ) {
+                for (k in start..end) modes[k] = RoadMode.BRIDGE
+            }
+            i++
+        }
+    }
+
     private fun smoothStructureSpans(modes: IntArray, y: IntArray) {
         var i = 0
         while (i < modes.size) {
@@ -321,18 +361,12 @@ object ElevationPlanner {
             while (i < modes.size && modes[i] == RoadMode.BRIDGE) i++
             val end = i - 1
             if (end - start >= 2) {
-                val half = (end - start) / 2
-                for (off in 1..half) {
-                    val v = max(y[start + off], y[end - off])
-                    y[start + off] = v
-                    y[end - off] = v
-                }
-                for (off in 1..half) {
-                    val prev = y[start + off - 1]
-                    val cur = y[start + off]
-                    val clamped = if (cur > prev + 1) prev + 1 else max(cur, prev)
-                    y[start + off] = clamped
-                    y[end - off] = clamped
+                val startY = if (start > 0) y[start - 1] else y[start]
+                val endY = if (end + 1 < y.size) y[end + 1] else y[end]
+                val span = end - start + 2
+                for (k in start..end) {
+                    val t = (k - start + 1).toDouble() / span
+                    y[k] = (startY + (endY - startY) * t).roundToInt()
                 }
             }
         }

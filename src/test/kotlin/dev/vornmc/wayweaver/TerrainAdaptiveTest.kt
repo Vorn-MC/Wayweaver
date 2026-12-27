@@ -101,6 +101,7 @@ class TerrainAdaptiveTest {
         assertEquals(15, cfg.switchbackGradePercent)
         assertEquals(8, cfg.switchbackStepSize)
         assertEquals(4, cfg.maxOpenCutDepth)
+        assertEquals(4, cfg.maxRoadFillDepth)
         assertTrue(cfg.enableRetainingWalls)
         assertTrue(cfg.enableViaducts)
         assertEquals(18, cfg.minViaductDrop)
@@ -401,6 +402,53 @@ class TerrainAdaptiveTest {
         )
         assertTrue(profile.modes.any { it == RoadMode.BRIDGE }, "Expected a viaduct over the valley")
         assertTrue(profile.elevations[120] >= 80, "Viaduct deck should stay near the rims")
+    }
+
+    @Test
+    fun deepCausewayIsBuiltAsViaductInsteadOfWall() {
+        RoadConfigStore.installForTests(
+            RoadConfig(
+                pathfindingStepSize = 4,
+                maxHeightStep = 4,
+                maxRoadGradePercent = 5,
+                enableRoadTerraces = false,
+                enableBridges = true,
+                enableViaducts = true,
+                minBridgeLength = 10,
+                maxViaductLength = 160,
+                maxRoadFillDepth = 4,
+                roadWidth = 3,
+                enableMountainTunnels = false,
+                curveSmoothingPasses = 0
+            )
+        )
+        val sampler = object : SyntheticSampler() {
+            override fun sampleFloorHeight(x: Int, z: Int) = when {
+                x < 40 -> 160
+                x < 60 -> 160 - (x - 40) * 9 / 2
+                else -> 70
+            }
+        }
+        val xz = IntArray(201 * 2) { i -> if (i % 2 == 0) i / 2 else 0 }
+        val profile = ElevationPlanner.plan(
+            xz, RoadStyle.NATURAL, sampler, 0, 0, Int.MIN_VALUE,
+            null, IntArray(0), allowStructures = true, maxGrade = 0.05
+        )
+        assertTrue(profile.modes.any { it == RoadMode.BRIDGE }, "Expected the deep fill to become a bridge")
+        for (i in profile.modes.indices) {
+            if (profile.modes[i] != RoadMode.SURFACE) continue
+            val ground = sampler.sampleSurfaceHeight(xz[i * 2], xz[i * 2 + 1])
+            assertTrue(
+                profile.elevations[i] - ground <= 4,
+                "Surface fill at waypoint $i is ${profile.elevations[i] - ground} blocks deep"
+            )
+        }
+        for (i in 1 until profile.elevations.size) {
+            assertTrue(
+                kotlin.math.abs(profile.elevations[i] - profile.elevations[i - 1]) <= 4,
+                "Bridge deck jumps ${profile.elevations[i - 1]} -> ${profile.elevations[i]} at waypoint $i"
+            )
+        }
     }
 
     @Test

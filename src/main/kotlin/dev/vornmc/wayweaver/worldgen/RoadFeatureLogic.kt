@@ -193,7 +193,9 @@ class RoadFeatureLogic {
         }
         val localSurfaceY = findGroundSurfaceY(level, cursor, x, z)
         val desiredTop = if (config.enableRoadTerraces) y - 1 else RoadPlacement.roadTopY(segment.style, y, localSurfaceY)
+        // Deeper fills are planned as bridges; the cap keeps legacy plans from becoming walls.
         val topY = max(desiredTop, localSurfaceY - config.maxOpenCutDepth)
+            .coerceAtMost(localSurfaceY + config.maxRoadFillDepth)
         if (topY < level.minY + 2) return
         cursor.set(x, topY, z)
         val existing = level.getBlockState(cursor)
