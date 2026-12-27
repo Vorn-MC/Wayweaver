@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.1.0-beta.2
 
 - Support Minecraft 26.1.2, 26.2, 26.3 and 26.4 from one codebase.
 - Split feature registration, worldgen data and Java mixins into legacy (26.1/26.2) and modern (26.3/26.4) source sets; the shared Kotlin core remains unchanged.
@@ -15,6 +15,7 @@
 - Add `enableRoadTerraces` and `minRoadTerraceLength`; natural roads honor the terraced elevation and use cut/fill when terraces are enabled.
 - Add mountain switchbacks for steep climbs: a lower target grade and wider search step find a longer reversing traverse before the steep fallback; a serpentine fallback covers simple slopes.
 - Add `maxOpenCutDepth`, `enableRetainingWalls` and `retainingWallHeight`: small cuts stay open trenches with retaining walls, deep cuts are capped.
+- Add `maxRoadFillDepth`: foundation fills are capped, and long deep fills become viaducts instead of solid walls on hillsides.
 - Add viaduct spans between high rims: `enableViaducts`, `minViaductDrop`, `minViaductLength`, `maxViaductLength`, `maxViaductRimDelta`, `viaductArchHeight` and `viaductPierSpacing`.
 - Fix the initial settlement scan reporting 0 settlements: the structure locator now selects the structure template manager by return type instead of by method name, so structure generation no longer fails with an argument type mismatch.
 
